@@ -619,6 +619,364 @@ class RealCadastralProvider:
                 "last_error": self._last_vworld_error,
             }
 
+    def _parse_cbnd_raw_features(self, raw_features: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        parsed_list: list[dict[str, Any]] = []
+        seen_pnu: set[str] = set()
+        for f in raw_features:
+            props = f.get("properties") or {}
+            geom = f.get("geometry") or {}
+            pnu = str(props.get("pnu") or "").strip()
+            if not pnu or pnu in seen_pnu:
+                continue
+            rings = _extract_outer_rings_4326(geom)
+            if not rings:
+                continue
+            primary_ring = max(rings, key=lambda r: len(r))
+            seen_pnu.add(pnu)
+
+            jibun_raw = str(props.get("jibun") or "").strip()
+            addr = str(props.get("addr") or "").strip()
+            bonbun, bubun, jimok_nm, short_jibun = parse_jibun_and_jimok(jibun_raw, pnu)
+
+            dong_nm = ""
+            if addr:
+                for tk in addr.split():
+                    if tk.endswith(("동", "가", "읍", "면", "리")):
+                        dong_nm = tk
+            jiga_val = 0
+            try:
+                jiga_val = int(float(str(props.get("jiga") or "0").replace(",", "")))
+            except ValueError:
+                jiga_val = 0
+
+            gosi_ym = ""
+            gy = str(props.get("gosi_year") or "").strip()
+            gm = str(props.get("gosi_month") or "").strip()
+            if gy:
+                gosi_ym = f"{gy}.{gm.zfill(2)}" if gm else gy
+
+            parsed_list.append(
+                {
+                    "pnu": pnu,
+                    "addr": addr,
+                    "dong_nm": dong_nm or "법정동",
+                    "bonbun": bonbun,
+                    "bubun": bubun,
+                    "jibun_raw": jibun_raw,
+                    "short_jibun": short_jibun,
+                    "jimok_nm": jimok_nm,
+                    "is_road": jimok_nm == "도",
+                    "jiga": jiga_val,
+                    "gosi_ym": gosi_ym,
+                    "ring_4326": [[round(pt[0], 7), round(pt[1], 7)] for pt in primary_ring],
+                    "all_rings_4326": [
+                        [[round(pt[0], 7), round(pt[1], 7)] for pt in r] for r in rings
+                    ],
+                    "data_source": "VWORLD_LP_PA_CBND_BUBUN",
+                }
+            )
+        return parsed_list
+
+    def _parse_zoning_raw_features(self, features: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for f in features:
+            props = f.get("properties") or {}
+            rings = _extract_outer_rings_4326(f.get("geometry") or {})
+            for r in rings:
+                xs = [p[0] for p in r]
+                ys = [p[1] for p in r]
+                out.append(
+                    {
+                        "ucode": str(props.get("ucode") or props.get("mnum") or "").strip(),
+                        "uname": str(props.get("uname") or props.get("dgm_nm") or "").strip(),
+                        "bbox": [min(xs), min(ys), max(xs), max(ys)],
+                        "ring": [[round(p[0], 6), round(p[1], 6)] for p in r],
+                    }
+                )
+        return out
+
+    def _parse_ned_wfs_rows(
+        self,
+        age_rows: list[dict[str, Any]],
+        pos_rows: list[dict[str, Any]],
+        land_rows: list[dict[str, Any]],
+    ) -> dict[str, dict[str, Any]]:
+        merged: dict[str, dict[str, Any]] = {}
+
+        def _ensure(pnu: str) -> dict[str, Any]:
+            rec = merged.get(pnu)
+            if rec is None:
+                rec = {"pnu": pnu, "enriched": True, "wfs_enriched": True, "sources": []}
+                merged[pnu] = rec
+            return rec
+
+        for r in land_rows:
+            pnu = str(r.get("pnu") or "").strip()
+            if len(pnu) != 19:
+                continue
+            rec = _ensure(pnu)
+            if "VWorld 토지특성(WFS)" not in rec["sources"]:
+                rec["sources"].append("VWorld 토지특성(WFS)")
+            if r.get("lndcgr_code_nm"):
+                rec["jimok_nm"] = str(r["lndcgr_code_nm"]).strip()
+            if r.get("lndpcl_ar"):
+                try:
+                    v = float(r["lndpcl_ar"])
+                    if v > 0:
+                        rec["land_area_m2"] = round(v, 2)
+                except (TypeError, ValueError):
+                    pass
+            if r.get("pblntf_pclnd"):
+                try:
+                    v = int(float(r["pblntf_pclnd"]))
+                    if v > 0:
+                        rec["official_price_per_m2"] = v
+                except (TypeError, ValueError):
+                    pass
+            zn = str(r.get("prpos_area_1_nm") or "").strip()
+            if zn and zn != "지정되지않음":
+                rec["zoning_name"] = zn
+                if zn in KR_ZONING_NAME_TO_CODE:
+                    rec["zoning_code"] = KR_ZONING_NAME_TO_CODE[zn]
+            if r.get("lad_use_sittn_nm"):
+                rec["land_use_status"] = str(r["lad_use_sittn_nm"]).strip()
+
+        for r in pos_rows:
+            pnu = str(r.get("pnu") or "").strip()
+            if len(pnu) != 19:
+                continue
+            rec = _ensure(pnu)
+            if "VWorld 토지소유(WFS)" not in rec["sources"]:
+                rec["sources"].append("VWorld 토지소유(WFS)")
+            lbl = str(r.get("lbl") or r.get("posesn_se_code_nm") or "").strip()
+            if lbl:
+                rec["posesn_se_nm"] = lbl
+            cnrs = r.get("cnrs_psn_co")
+            if cnrs is not None and str(cnrs).strip() != "":
+                try:
+                    rec["owner_count"] = max(1, int(float(str(cnrs))))
+                except (TypeError, ValueError):
+                    pass
+            if "land_area_m2" not in rec and r.get("lndpcl_ar"):
+                try:
+                    v = float(r["lndpcl_ar"])
+                    if v > 0:
+                        rec["land_area_m2"] = round(v, 2)
+                except (TypeError, ValueError):
+                    pass
+
+        blds_by_pnu: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for r in age_rows:
+            pnu = str(r.get("pnu") or "").strip()
+            if len(pnu) == 19:
+                blds_by_pnu[pnu].append(r)
+
+        for pnu, brows in blds_by_pnu.items():
+            rec = _ensure(pnu)
+            if "VWorld 건축물연령(WFS)" not in rec["sources"]:
+                rec["sources"].append("VWorld 건축물연령(WFS)")
+            rec["has_building"] = True
+            rec["dong_count"] = len(brows)
+            names = [
+                str(r.get("buld_nm") or r.get("buld_dong_nm") or "").strip()
+                for r in brows
+                if (r.get("buld_nm") or r.get("buld_dong_nm"))
+            ]
+            if names:
+                rec["bld_nm"] = names[0]
+            purps = [
+                str(r.get("main_prpos_code_nm") or "").strip()
+                for r in brows
+                if r.get("main_prpos_code_nm")
+            ]
+            if purps:
+                rec["main_purps_cd_nm"] = purps[0]
+            aprv_dates = [
+                re.sub(r"[^0-9]", "", str(r.get("use_confm_de") or r.get("use_aprv_de") or ""))
+                for r in brows
+                if (r.get("use_confm_de") or r.get("use_aprv_de"))
+            ]
+            aprv_dates = [x for x in aprv_dates if len(x) >= 4]
+            if aprv_dates:
+                aprv_dates.sort()
+                rec["use_apr_day"] = aprv_dates[0].ljust(8, "0")[:8]
+            ages: list[int] = []
+            for r in brows:
+                ba = r.get("buld_age")
+                if ba is not None and str(ba).strip() != "":
+                    try:
+                        ages.append(max(0, int(float(str(ba)))))
+                    except (TypeError, ValueError):
+                        pass
+            if ages:
+                rec["building_age"] = max(ages)
+            tot_sum = 0.0
+            far_est_sum = 0.0
+            max_grnd = 0
+            max_ugrnd = 0
+            for r in brows:
+                try:
+                    t_ar = float(r.get("buld_totar") or 0.0)
+                except (TypeError, ValueError):
+                    t_ar = 0.0
+                try:
+                    g_fl = int(float(r.get("ground_floor_co") or 0))
+                except (TypeError, ValueError):
+                    g_fl = 0
+                try:
+                    u_fl = int(float(r.get("undgrnd_floor_co") or 0))
+                except (TypeError, ValueError):
+                    u_fl = 0
+                tot_sum += t_ar
+                if t_ar > 0:
+                    if g_fl > 0 and u_fl > 0:
+                        far_est_sum += t_ar * (g_fl / float(g_fl + u_fl))
+                    else:
+                        far_est_sum += t_ar
+                max_grnd = max(max_grnd, g_fl)
+                max_ugrnd = max(max_ugrnd, u_fl)
+            if tot_sum > 0:
+                rec["tot_area_m2"] = round(tot_sum, 2)
+                rec["far_calc_area_m2"] = round(far_est_sum, 2)
+            if max_grnd > 0:
+                rec["grnd_flr_cnt"] = max_grnd
+            if max_ugrnd > 0:
+                rec["ugrnd_flr_cnt"] = max_ugrnd
+        return merged
+
+    def get_missing_vworld_tiles_for_bbox(
+        self, min_lon: float, min_lat: float, max_lon: float, max_lat: float
+    ) -> dict[str, list[dict[str, Any]]]:
+        """해외 클라우드 배포 시 로컬/볼륨 캐시에 없는 V-World 타일 목록을 브라우저 JSONP 수집용으로 반환합니다."""
+        mid_lon = 0.5 * (min_lon + max_lon)
+        mid_lat = 0.5 * (min_lat + max_lat)
+        if (max_lon - min_lon) > 0.014 or (max_lat - min_lat) > 0.011:
+            min_lon, max_lon = mid_lon - 0.0055, mid_lon + 0.0055
+            min_lat, max_lat = mid_lat - 0.0042, mid_lat + 0.0042
+
+        tx0 = int(math.floor(min_lon / self._CBND_TILE_LON))
+        tx1 = int(math.floor(max_lon / self._CBND_TILE_LON))
+        ty0 = int(math.floor(min_lat / self._CBND_TILE_LAT))
+        ty1 = int(math.floor(max_lat / self._CBND_TILE_LAT))
+
+        missing_cbnd: list[dict[str, Any]] = []
+        for ty in range(ty0, ty1 + 1):
+            for tx in range(tx0, tx1 + 1):
+                has_cbnd = ((tx, ty) in self._vworld_cbnd_tiles) or (
+                    REAL_CACHE_DIR / f"vworld_cbnd_{tx}_{ty}.json"
+                ).exists()
+                has_ned = ((tx, ty) in self._vworld_ned_tiles) or (
+                    REAL_CACHE_DIR / f"vworld_ned_{tx}_{ty}.json"
+                ).exists()
+                if not has_cbnd or not has_ned:
+                    missing_cbnd.append(
+                        {
+                            "tx": tx,
+                            "ty": ty,
+                            "need_cbnd": not has_cbnd,
+                            "need_ned": not has_ned,
+                            "bbox": [
+                                round(tx * self._CBND_TILE_LON, 6),
+                                round(ty * self._CBND_TILE_LAT, 6),
+                                round((tx + 1) * self._CBND_TILE_LON, 6),
+                                round((ty + 1) * self._CBND_TILE_LAT, 6),
+                            ],
+                        }
+                    )
+
+        zx0 = int(math.floor(min_lon / self._ZONE_TILE_LON))
+        zx1 = int(math.floor(max_lon / self._ZONE_TILE_LON))
+        zy0 = int(math.floor(min_lat / self._ZONE_TILE_LAT))
+        zy1 = int(math.floor(max_lat / self._ZONE_TILE_LAT))
+        missing_zoning: list[dict[str, Any]] = []
+        for zy in range(zy0, zy1 + 1):
+            for zx in range(zx0, zx1 + 1):
+                has_z = ((zx, zy) in self._vworld_zoning_tiles) or (
+                    REAL_CACHE_DIR / f"vworld_zoning_{zx}_{zy}.json"
+                ).exists()
+                if not has_z:
+                    missing_zoning.append(
+                        {
+                            "tx": zx,
+                            "ty": zy,
+                            "bbox": [
+                                round(zx * self._ZONE_TILE_LON, 6),
+                                round(zy * self._ZONE_TILE_LAT, 6),
+                                round((zx + 1) * self._ZONE_TILE_LON, 6),
+                                round((zy + 1) * self._ZONE_TILE_LAT, 6),
+                            ],
+                        }
+                    )
+        return {"cbnd_tiles": missing_cbnd, "zoning_tiles": missing_zoning}
+
+    def ingest_client_vworld_payload(self, payload: dict[str, Any]) -> dict[str, Any]:
+        """한국 접속 브라우저가 JSONP로 직접 수신한 V-World 실데이터를 파싱해 서버 영구 볼륨 캐시에 저장합니다."""
+        ingested_cbnd = 0
+        ingested_ned = 0
+        ingested_zoning = 0
+
+        for t in payload.get("cbnd_tiles") or []:
+            tx, ty = int(t["tx"]), int(t["ty"])
+            if "cbnd_features" in t and isinstance(t["cbnd_features"], list):
+                parsed = self._parse_cbnd_raw_features(t["cbnd_features"])
+                ingested_cbnd += len(parsed)
+                if parsed:
+                    try:
+                        (REAL_CACHE_DIR / f"vworld_cbnd_{tx}_{ty}.json").write_text(
+                            json.dumps(parsed, ensure_ascii=False, separators=(",", ":")),
+                            encoding="utf-8",
+                        )
+                    except Exception:
+                        pass
+                with self._lock:
+                    self._vworld_cbnd_tiles[(tx, ty)] = parsed
+
+            if any(k in t for k in ("age_props", "pos_props", "land_props")):
+                merged = self._parse_ned_wfs_rows(
+                    t.get("age_props") or [],
+                    t.get("pos_props") or [],
+                    t.get("land_props") or [],
+                )
+                ingested_ned += len(merged)
+                if merged:
+                    try:
+                        (REAL_CACHE_DIR / f"vworld_ned_{tx}_{ty}.json").write_text(
+                            json.dumps(merged, ensure_ascii=False, separators=(",", ":")),
+                            encoding="utf-8",
+                        )
+                    except Exception:
+                        pass
+                with self._lock:
+                    self._vworld_ned_tiles[(tx, ty)] = merged
+
+        for zt in payload.get("zoning_tiles") or []:
+            zx, zy = int(zt["tx"]), int(zt["ty"])
+            z_list = self._parse_zoning_raw_features(zt.get("zoning_features") or [])
+            d_list = self._parse_zoning_raw_features(zt.get("dup_features") or [])
+            ingested_zoning += len(z_list)
+            if z_list or d_list:
+                try:
+                    (REAL_CACHE_DIR / f"vworld_zoning_{zx}_{zy}.json").write_text(
+                        json.dumps(
+                            {"zoning": z_list, "district_plans": d_list},
+                            ensure_ascii=False,
+                            separators=(",", ":"),
+                        ),
+                        encoding="utf-8",
+                    )
+                except Exception:
+                    pass
+            with self._lock:
+                self._vworld_zoning_tiles[(zx, zy)] = (z_list, d_list)
+
+        self._last_vworld_error = ""
+        return {
+            "ok": True,
+            "ingested_cbnd": ingested_cbnd,
+            "ingested_ned": ingested_ned,
+            "ingested_zoning": ingested_zoning,
+        }
+
     # -------------------------------------------------------------------------
     # A. 브이월드(V-World) API 연결 테스트 (예술의전당 앞 서초구 삼성빌라 실필지 검증!)
     # -------------------------------------------------------------------------
@@ -692,6 +1050,11 @@ class RealCadastralProvider:
                 return cached
             except Exception:
                 pass
+
+        # 해외 클라우드 배포(VWORLD_CLIENT_DIRECT=true / PUBLIC_DEPLOYMENT=true) 시
+        # 서버 직접 호출(502 차단) 대신 브라우저 JSONP 수집 후 영구 캐시 적재 경로를 사용합니다.
+        if os.environ.get("PUBLIC_DEPLOYMENT", "").strip().lower() in ("1", "true", "yes"):
+            return []
 
         min_lon = tx * self._CBND_TILE_LON
         max_lon = (tx + 1) * self._CBND_TILE_LON
@@ -832,6 +1195,9 @@ class RealCadastralProvider:
             except Exception:
                 pass
 
+        if os.environ.get("PUBLIC_DEPLOYMENT", "").strip().lower() in ("1", "true", "yes"):
+            return ([], [])
+
         min_lon = tx * self._ZONE_TILE_LON
         max_lon = (tx + 1) * self._ZONE_TILE_LON
         min_lat = ty * self._ZONE_TILE_LAT
@@ -960,6 +1326,9 @@ class RealCadastralProvider:
                     return cached
             except Exception:
                 pass
+
+        if os.environ.get("PUBLIC_DEPLOYMENT", "").strip().lower() in ("1", "true", "yes"):
+            return {}
 
         min_lon = tx * self._CBND_TILE_LON
         max_lon = (tx + 1) * self._CBND_TILE_LON

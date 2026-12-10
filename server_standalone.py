@@ -168,8 +168,13 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 st["vworld_key_masked"] = "환경변수 보호됨" if st.get("vworld_configured") else ""
                 st["public_data_key_masked"] = "환경변수 보호됨" if st.get("public_data_configured") else ""
                 st["config_locked"] = True
+                if REAL_PROVIDER.has_vworld:
+                    st["client_vworld_direct"] = True
+                    st["vworld_client_key"] = REAL_PROVIDER.vworld_api_key
+                    st["vworld_client_domain"] = REAL_PROVIDER.vworld_domain
             else:
                 st["config_locked"] = False
+                st["client_vworld_direct"] = False
             self._send_json(st)
         elif parsed.path == "/api/v1/analyze/parcels":
             bbox_str = qs.get("bbox", [None])[0]
@@ -183,11 +188,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
                         parsed_bbox = (parts[0], parts[1], parts[2], parts[3])
                 except ValueError:
                     parsed_bbox = None
-            self._send_json(
-                LIVE_STORE.to_geojson_collection(
-                    bjdong_prefix=prefix, bbox=parsed_bbox, include_roads=inc_roads_q
-                )
+            fc = LIVE_STORE.to_geojson_collection(
+                bjdong_prefix=prefix, bbox=parsed_bbox, include_roads=inc_roads_q
             )
+            if is_public_deployment() and REAL_PROVIDER.has_vworld and parsed_bbox is not None:
+                fc["missing_vworld_tiles"] = REAL_PROVIDER.get_missing_vworld_tiles_for_bbox(*parsed_bbox)
+                if "meta" in fc and isinstance(fc["meta"], dict):
+                    fc["meta"]["config_locked"] = True
+                    fc["meta"]["client_vworld_direct"] = True
+                    fc["meta"]["vworld_client_key"] = REAL_PROVIDER.vworld_api_key
+                    fc["meta"]["vworld_client_domain"] = REAL_PROVIDER.vworld_domain
+                    fc["meta"]["vworld_key_masked"] = "환경변수 보호됨"
+                    fc["meta"]["public_data_key_masked"] = "환경변수 보호됨"
+            self._send_json(fc)
         elif parsed.path.startswith("/api/v1/analyze/parcel/"):
             pnu = parsed.path.rsplit("/", 1)[-1].strip()
             enriched_props = LIVE_STORE.enrich_single_parcel_now(pnu)
@@ -289,6 +302,9 @@ class DashboardHandler(BaseHTTPRequestHandler):
             cnt = REAL_PROVIDER.scan_and_load_local_files()
             LIVE_STORE.reset()
             self._send_json({"ok": True, "local_parcel_count": cnt, "status": REAL_PROVIDER.get_status()})
+        elif parsed.path == "/api/v1/cache/ingest-vworld":
+            res = REAL_PROVIDER.ingest_client_vworld_payload(payload)
+            self._send_json(res)
         elif parsed.path == "/api/v1/analyze/enrich-hub-viewport":
             pnus = payload.get("pnus") or []
             max_buns = max(1, min(20, int(payload.get("max_buns", 8))))

@@ -1558,6 +1558,16 @@
       mapEl.classList.remove('light-planet', 'dark-basemap');
 
       if (datasourceStatus.vworld_configured) {
+        if (datasourceStatus.client_vworld_direct && datasourceStatus.vworld_client_key) {
+          const vk = encodeURIComponent(datasourceStatus.vworld_client_key);
+          vworldBaseLayer.setUrl(`https://api.vworld.kr/req/wmts/1.0.0/${vk}/Base/{z}/{y}/{x}.png`);
+          vworldSatLayer.setUrl(`https://api.vworld.kr/req/wmts/1.0.0/${vk}/Satellite/{z}/{y}/{x}.jpeg`);
+          vworldHybridLayer.setUrl(`https://api.vworld.kr/req/wmts/1.0.0/${vk}/Hybrid/{z}/{y}/{x}.png`);
+        } else {
+          vworldBaseLayer.setUrl('/api/v1/tiles/vworld/Base/{z}/{y}/{x}');
+          vworldSatLayer.setUrl('/api/v1/tiles/vworld/Satellite/{z}/{y}/{x}');
+          vworldHybridLayer.setUrl('/api/v1/tiles/vworld/Hybrid/{z}/{y}/{x}');
+        }
         if (basemapIdx === 0) {
           vworldBaseLayer.addTo(map);
           btn.textContent = '지도: 브이월드 한국지도';
@@ -2149,7 +2159,139 @@
       `;
     }
 
-    async function loadParcelsInViewport() {
+    let __vwJsonpCounter = 0;
+    const __vwInFlightTiles = new Set();
+
+    function fetchVworldJsonp(url, timeoutMs = 10000) {
+      return new Promise((resolve) => {
+        const cbName = `__vwCb_${Date.now()}_${++__vwJsonpCounter}`;
+        const sep = url.includes('?') ? '&' : '?';
+        const finalUrl = url.includes('__CB__')
+          ? url.replace('__CB__', cbName)
+          : `${url}${sep}callback=${cbName}`;
+        let settled = false;
+        const script = document.createElement('script');
+        script.referrerPolicy = 'no-referrer';
+        script.async = true;
+
+        const cleanup = () => {
+          if (script.parentNode) script.parentNode.removeChild(script);
+          try { delete window[cbName]; } catch (_e) { window[cbName] = undefined; }
+        };
+        const timer = setTimeout(() => {
+          if (!settled) { settled = true; cleanup(); resolve(null); }
+        }, timeoutMs);
+
+        window[cbName] = (data) => {
+          if (!settled) { settled = true; clearTimeout(timer); cleanup(); resolve(data); }
+        };
+        script.onerror = () => {
+          if (!settled) { settled = true; clearTimeout(timer); cleanup(); resolve(null); }
+        };
+        script.src = finalUrl;
+        document.head.appendChild(script);
+      });
+    }
+
+    async function syncMissingVworldTilesFromBrowser(missing) {
+      const vk = datasourceStatus.vworld_client_key;
+      const vdom = datasourceStatus.vworld_client_domain || 'http://localhost';
+      if (!vk || !missing) return false;
+
+      const cbndTiles = (missing.cbnd_tiles || []).filter(t => !__vwInFlightTiles.has(`c_${t.tx}_${t.ty}`));
+      const zoneTiles = (missing.zoning_tiles || []).filter(t => !__vwInFlightTiles.has(`z_${t.tx}_${t.ty}`));
+      if (!cbndTiles.length && !zoneTiles.length) return false;
+
+      cbndTiles.forEach(t => __vwInFlightTiles.add(`c_${t.tx}_${t.ty}`));
+      zoneTiles.forEach(t => __vwInFlightTiles.add(`z_${t.tx}_${t.ty}`));
+      setHubEnrichStatusUI('국토부 브이월드 실필지·노후도 동기화 중...', true);
+
+      try {
+        const encKey = encodeURIComponent(vk);
+        const encDom = encodeURIComponent(vdom);
+
+        const cbndResults = await Promise.all(cbndTiles.map(async (t) => {
+          const [minLon, minLat, maxLon, maxLat] = t.bbox;
+          const boxData = `BOX(${minLon},${minLat},${maxLon},${maxLat})`;
+          const boxWfs = `${minLat},${minLon},${maxLat},${maxLon},EPSG:4326`;
+          const entry = { tx: t.tx, ty: t.ty };
+
+          const tasks = [];
+          if (t.need_cbnd) {
+            tasks.push((async () => {
+              const p1 = await fetchVworldJsonp(
+                `https://api.vworld.kr/req/data?service=data&request=GetFeature&data=LP_PA_CBND_BUBUN&key=${encKey}&domain=${encDom}&format=json&callback=__CB__&crs=EPSG:4326&size=1000&page=1&geometry=true&attribute=true&geomFilter=${encodeURIComponent(boxData)}`
+              );
+              const resp = p1 && p1.response;
+              if (resp && resp.status === 'OK') {
+                const feats = ((resp.result || {}).featureCollection || {}).features || [];
+                const totalPages = Number((resp.page || {}).total || 1);
+                if (totalPages >= 2 && feats.length >= 1000) {
+                  const p2 = await fetchVworldJsonp(
+                    `https://api.vworld.kr/req/data?service=data&request=GetFeature&data=LP_PA_CBND_BUBUN&key=${encKey}&domain=${encDom}&format=json&callback=__CB__&crs=EPSG:4326&size=1000&page=2&geometry=true&attribute=true&geomFilter=${encodeURIComponent(boxData)}`
+                  );
+                  const f2 = ((((p2 || {}).response || {}).result || {}).featureCollection || {}).features || [];
+                  feats.push(...f2);
+                }
+                entry.cbnd_features = feats;
+              }
+            })());
+          }
+          if (t.need_ned) {
+            const wfsDefs = [
+              ['age_props', 'getBuildingAgeWFS', 'dt_d196'],
+              ['pos_props', 'getPossessionWFS', 'dt_d160'],
+              ['land_props', 'getLandCharacteristicsWFS', 'dt_d194'],
+            ];
+            wfsDefs.forEach(([field, ep, tn]) => {
+              tasks.push((async () => {
+                const res = await fetchVworldJsonp(
+                  `https://api.vworld.kr/ned/wfs/${ep}?key=${encKey}&domain=${encDom}&typename=${tn}&bbox=${encodeURIComponent(boxWfs)}&srsName=EPSG:4326&output=text/javascript&format_options=callback:__CB__&maxFeatures=1000`
+                );
+                if (res && Array.isArray(res.features)) {
+                  entry[field] = res.features.map(f => f.properties || {});
+                }
+              })());
+            });
+          }
+          await Promise.all(tasks);
+          return entry;
+        }));
+
+        const zoneResults = await Promise.all(zoneTiles.map(async (zt) => {
+          const [minLon, minLat, maxLon, maxLat] = zt.bbox;
+          const boxData = `BOX(${minLon},${minLat},${maxLon},${maxLat})`;
+          const [zRes, dRes] = await Promise.all([
+            fetchVworldJsonp(`https://api.vworld.kr/req/data?service=data&request=GetFeature&data=LT_C_UQ111&key=${encKey}&domain=${encDom}&format=json&callback=__CB__&crs=EPSG:4326&size=300&page=1&geometry=true&attribute=true&geomFilter=${encodeURIComponent(boxData)}`),
+            fetchVworldJsonp(`https://api.vworld.kr/req/data?service=data&request=GetFeature&data=LT_C_UPISUQ161&key=${encKey}&domain=${encDom}&format=json&callback=__CB__&crs=EPSG:4326&size=300&page=1&geometry=true&attribute=true&geomFilter=${encodeURIComponent(boxData)}`),
+          ]);
+          return {
+            tx: zt.tx,
+            ty: zt.ty,
+            zoning_features: ((((zRes || {}).response || {}).result || {}).featureCollection || {}).features || [],
+            dup_features: ((((dRes || {}).response || {}).result || {}).featureCollection || {}).features || [],
+          };
+        }));
+
+        const validCbnd = cbndResults.filter(e => (e.cbnd_features && e.cbnd_features.length) || e.age_props || e.pos_props || e.land_props);
+        const validZone = zoneResults.filter(z => z.zoning_features.length || z.dup_features.length);
+        if (!validCbnd.length && !validZone.length) return false;
+
+        const ingRes = await fetch('/api/v1/cache/ingest-vworld', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cbnd_tiles: validCbnd, zoning_tiles: validZone })
+        });
+        return ingRes.ok;
+      } catch (_err) {
+        return false;
+      } finally {
+        cbndTiles.forEach(t => __vwInFlightTiles.delete(`c_${t.tx}_${t.ty}`));
+        zoneTiles.forEach(t => __vwInFlightTiles.delete(`z_${t.tx}_${t.ty}`));
+      }
+    }
+
+    async function loadParcelsInViewport(skipClientSync = false) {
       if (map.getZoom() < 15) {
         footprintsGroup.clearLayers();
         labelsGroup.clearLayers();
@@ -2169,6 +2311,16 @@
         if (!res.ok) return;
         const geojson = await res.json();
         if (geojson.meta) updateDataSourceUI(geojson.meta);
+
+        // 해외 클라우드(Railway) 환경에서 캐시에 없는 브이월드 타일은 한국 브라우저 JSONP로 즉시 수집해 서버 영구 볼륨에 적재!
+        const miss = geojson.missing_vworld_tiles;
+        if (!skipClientSync && datasourceStatus.client_vworld_direct && miss && ((miss.cbnd_tiles && miss.cbnd_tiles.length) || (miss.zoning_tiles && miss.zoning_tiles.length))) {
+          const synced = await syncMissingVworldTilesFromBrowser(miss);
+          if (synced) {
+            return loadParcelsInViewport(true);
+          }
+        }
+
         viewportFeatures = geojson.features || [];
         viewportFeatures.forEach(f => knownParcelsMap.set(f.properties.pnu, f.properties));
 
@@ -2681,6 +2833,26 @@
     async function searchLocation() {
       const q = document.getElementById('addressSearchInput').value.trim();
       if (!q) return;
+
+      // 클라우드 배포 환경에서는 한국 브라우저에서 브이월드 공식 검색 API(JSONP) 직접 호출 우선!
+      if (datasourceStatus.client_vworld_direct && datasourceStatus.vworld_client_key) {
+        const encKey = encodeURIComponent(datasourceStatus.vworld_client_key);
+        const encDom = encodeURIComponent(datasourceStatus.vworld_client_domain || 'http://localhost');
+        const encQ = encodeURIComponent(q);
+        for (const [st, cat] of [['place', ''], ['address', 'ROAD'], ['address', 'PARCEL']]) {
+          const catPart = cat ? `&category=${cat}` : '';
+          const d = await fetchVworldJsonp(
+            `https://api.vworld.kr/req/search?service=search&request=search&version=2.0&crs=EPSG:4326&size=5&page=1&query=${encQ}&type=${st}${catPart}&format=json&callback=__CB__&key=${encKey}&domain=${encDom}`,
+            6000
+          );
+          const items = ((((d || {}).response || {}).status === 'OK') ? ((((d.response || {}).result || {}).items) || []) : []);
+          if (items.length && items[0].point) {
+            map.setView([parseFloat(items[0].point.y), parseFloat(items[0].point.x)], 17);
+            return;
+          }
+        }
+      }
+
       const res = await fetch(`/api/v1/geocode?q=${encodeURIComponent(q)}`);
       const data = await res.json();
       if (data.found) {
@@ -3278,6 +3450,7 @@
     function updateDataSourceUI(status) {
       if (!status) return;
       const prevVworld = datasourceStatus.vworld_configured;
+      const prevDirect = Boolean(datasourceStatus.client_vworld_direct);
       datasourceStatus = status;
       const pill = document.getElementById('headerDataSourcePill');
       const banner = document.getElementById('unconfiguredRealDataBanner');
@@ -3323,7 +3496,7 @@
       document.querySelectorAll('.ds-editable-section').forEach(sec => {
         sec.style.display = status.config_locked ? 'none' : 'block';
       });
-      if (prevVworld !== status.vworld_configured) {
+      if (prevVworld !== status.vworld_configured || prevDirect !== Boolean(status.client_vworld_direct)) {
         applyActiveBasemap();
       }
     }
