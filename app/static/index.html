@@ -1,0 +1,3512 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>kr-far-analyzer | 정밀 필지 탐색 · 다중 합필 · 구역 사업성 분석 시스템</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --card: #0f172a;
+      --border: #334155;
+      --planet-blue: #2563eb;
+      --accent: #38bdf8;
+      --indigo: #818cf8;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #ef4444;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Pretendard', -apple-system, BlinkMacSystemFont, 'Malgun Gothic', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* 상단 헤더 */
+    header {
+      height: 58px;
+      background: #020617;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      flex-shrink: 0;
+      gap: 10px;
+      z-index: 2000;
+    }
+    header .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 1rem;
+      white-space: nowrap;
+    }
+    header .badge {
+      background: rgba(37, 99, 235, 0.2);
+      color: #60a5fa;
+      border: 1px solid rgba(59, 130, 246, 0.45);
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+    }
+    .ds-pill {
+      background: rgba(245, 158, 11, 0.18);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.55);
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 0.73rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .ds-pill.connected {
+      background: rgba(16, 185, 129, 0.16);
+      color: #34d399;
+      border-color: rgba(16, 185, 129, 0.5);
+    }
+    .unconfigured-banner {
+      position: absolute;
+      top: 66px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1005;
+      width: min(560px, calc(100% - 36px));
+      background: rgba(15, 23, 42, 0.95);
+      color: #f8fafc;
+      border: 1.5px solid #f59e0b;
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: 0 14px 36px rgba(2, 6, 23, 0.52);
+      display: none;
+    }
+    .ds-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.72);
+      z-index: 3000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+    }
+    .ds-modal-backdrop.open { display: flex; }
+    .ds-modal {
+      width: min(620px, 100%);
+      max-height: 90vh;
+      overflow-y: auto;
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 20px 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.6);
+    }
+    .ds-input {
+      width: 100%;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 0.82rem;
+      margin-top: 4px;
+    }
+    .sync-pill {
+      background: rgba(16, 185, 129, 0.14);
+      color: #34d399;
+      border: 1px solid rgba(16, 185, 129, 0.4);
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      cursor: pointer;
+    }
+    .nav-tabs {
+      display: flex;
+      gap: 4px;
+      background: #0f172a;
+      padding: 3px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+    }
+    .tab-btn {
+      background: transparent;
+      color: var(--muted);
+      border: none;
+      padding: 6px 13px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.18s;
+      white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active {
+      background: var(--planet-blue);
+      color: #ffffff;
+      font-weight: 700;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.4);
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+    select, button.action-btn {
+      background: var(--panel);
+      color: var(--text);
+      border: 1px solid #475569;
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    button.primary {
+      background: var(--planet-blue);
+      color: #fff;
+      font-weight: 700;
+      border: none;
+    }
+    button.unit-toggle {
+      background: #ffffff;
+      color: #0f172a;
+      font-weight: 800;
+      border: none;
+      padding: 6px 11px;
+      border-radius: 7px;
+      font-size: 0.79rem;
+      cursor: pointer;
+    }
+
+    /* 탭 전환 뷰 */
+    .tab-view { display: none; flex: 1; overflow: hidden; }
+    .tab-view.active { display: flex; }
+    #tab-map-view { display: none; grid-template-columns: 1.32fr 0.95fr; }
+    #tab-map-view.active { display: grid; }
+
+    /* ==================== 지도 캔버스 & 부동산플래닛 스타일 플로팅 UI ==================== */
+    .map-wrapper {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #f1f5f9;
+    }
+    #map { width: 100%; height: 100%; background: #f8fafc; }
+    /* 플래닛 라이트 지적편집도 톤: 도로·건물이 은은하고 깨끗하게 비치도록 정제 */
+    #map.light-planet .leaflet-tile-pane {
+      filter: saturate(0.28) brightness(1.04) contrast(0.96);
+    }
+    #map.dark-basemap .leaflet-tile-pane {
+      filter: brightness(0.78) invert(1) contrast(1.15) hue-rotate(200deg) saturate(0.45);
+    }
+    #map.drawing-cursor { cursor: crosshair !important; }
+    #map.drawing-cursor .leaflet-interactive {
+      pointer-events: none !important;
+      cursor: crosshair !important;
+    }
+
+    /* 1. 좌측 상단 알약형 지역 검색창 (우측 버튼과 겹침 완벽 방지) */
+    .planet-top-search {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      max-width: calc(100% - 320px);
+      z-index: 1000;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      background: rgba(255, 255, 255, 0.96);
+      border: 1.5px solid #cbd5e1;
+      padding: 4px 6px 4px 12px;
+      border-radius: 999px;
+      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.16);
+    }
+    .planet-top-search input {
+      border: none;
+      outline: none;
+      background: transparent;
+      color: #0f172a;
+      font-size: 0.78rem;
+      font-weight: 600;
+      width: 135px;
+      min-width: 80px;
+      flex: 1;
+    }
+    .planet-top-search select {
+      background: #f1f5f9;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+      padding: 4px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+    }
+    .planet-search-btn {
+      background: var(--planet-blue);
+      color: #fff;
+      border: none;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* 2. 우측 상단 레이어 스위치 + 세로 모드 탭 (탐색 | 합필) */
+    .planet-top-right {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      z-index: 1002;
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .layer-chip-group {
+      display: flex;
+      gap: 6px;
+      background: rgba(255, 255, 255, 0.96);
+      padding: 5px;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+      pointer-events: auto;
+    }
+    .layer-chip {
+      background: #f8fafc;
+      color: #334155;
+      border: 1px solid #e2e8f0;
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 0.77rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .layer-chip.active {
+      background: var(--planet-blue);
+      color: #ffffff;
+      border-color: var(--planet-blue);
+    }
+    .vertical-mode-rail {
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      border-radius: 10px;
+      border: 1px solid #cbd5e1;
+      overflow: hidden;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
+      pointer-events: auto;
+    }
+    .v-mode-btn {
+      background: #ffffff;
+      color: #475569;
+      border: none;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 10px 11px;
+      font-size: 0.78rem;
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    .v-mode-btn:last-child { border-bottom: none; }
+    .v-mode-btn.active {
+      background: var(--planet-blue);
+      color: #ffffff;
+    }
+
+    /* 3. 우측 플로팅 '건물·필지 탐색' 컬러맵 & 조건 필터 카드 */
+    .planet-explore-card {
+      position: absolute;
+      top: 66px;
+      right: 72px;
+      width: 288px;
+      z-index: 1005;
+      pointer-events: auto;
+      background: rgba(255, 255, 255, 0.97);
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+      border-radius: 12px;
+      padding: 13px 14px;
+      box-shadow: 0 8px 26px rgba(15, 23, 42, 0.18);
+      transition: transform 0.2s, opacity 0.2s;
+    }
+    .planet-explore-card.collapsed .explore-body { display: none; }
+    .explore-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.86rem;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .theme-pills {
+      display: flex;
+      gap: 5px;
+      margin: 10px 0 9px;
+    }
+    .theme-pill {
+      flex: 1;
+      background: #f1f5f9;
+      color: #475569;
+      border: 1px solid #cbd5e1;
+      padding: 5px 6px;
+      border-radius: 7px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+    }
+    .theme-pill.active {
+      background: #eff6ff;
+      color: var(--planet-blue);
+      border-color: var(--planet-blue);
+    }
+    .legend-bar-7 {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 2px;
+      margin-bottom: 4px;
+    }
+    .legend-bar-7 span { height: 7px; border-radius: 2px; display: block; }
+    .legend-labels-7 {
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      font-size: 10px;
+      color: #64748b;
+      text-align: center;
+      margin-bottom: 10px;
+    }
+    .filter-row {
+      border-top: 1px solid #e2e8f0;
+      padding-top: 9px;
+      margin-top: 6px;
+      font-size: 0.76rem;
+    }
+    .filter-chips {
+      display: flex;
+      gap: 4px;
+      margin-top: 5px;
+      flex-wrap: wrap;
+    }
+    .f-chip {
+      background: #f8fafc;
+      color: #475569;
+      border: 1px solid #cbd5e1;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .f-chip.active {
+      background: #0f172a;
+      color: #ffffff;
+      border-color: #0f172a;
+    }
+
+    /* 4. 하단 중앙 부동산플래닛 스타일 '영역 그리기' 팝업 & '그린 영역 목록' 알약 버튼 */
+    .planet-bottom-center {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+    .draw-shape-menu {
+      display: none;
+      background: #ffffff;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 8px 10px;
+      gap: 6px;
+      box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+    }
+    .draw-shape-menu.open { display: flex; }
+    .shape-item-btn {
+      background: #f8fafc;
+      color: #0f172a;
+      border: 1px solid #e2e8f0;
+      padding: 8px 12px;
+      border-radius: 10px;
+      font-size: 0.79rem;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      min-width: 72px;
+      transition: all 0.15s;
+    }
+    .shape-item-btn:hover, .shape-item-btn.active {
+      background: #eff6ff;
+      color: var(--planet-blue);
+      border-color: var(--planet-blue);
+    }
+    .bottom-pill-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .planet-pill-btn {
+      background: #ffffff;
+      color: #1d4ed8;
+      border: 1.8px solid #3b82f6;
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 0.79rem;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 5px 15px rgba(15, 23, 42, 0.2);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+    .planet-pill-btn:hover { background: #eff6ff; transform: translateY(-1px); }
+    .planet-pill-btn.primary-blue {
+      background: var(--planet-blue);
+      color: #ffffff;
+      border-color: var(--planet-blue);
+    }
+    .planet-pill-btn.finish-green {
+      background: #059669;
+      color: #ffffff;
+      border-color: #059669;
+    }
+    .sub-toggle-pill {
+      background: rgba(15, 23, 42, 0.86);
+      color: #f8fafc;
+      border: 1px solid #475569;
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 0.74rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .sub-toggle-pill.active {
+      background: #1e40af;
+      border-color: #60a5fa;
+      color: #ffffff;
+    }
+
+    /* 저장된 그린 영역 목록 모달 팝오버 */
+    .saved-zones-drawer {
+      display: none;
+      position: absolute;
+      bottom: 70px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 440px;
+      max-height: 320px;
+      overflow-y: auto;
+      z-index: 1002;
+      background: #ffffff;
+      color: #0f172a;
+      border: 1.5px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 14px 16px;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.28);
+    }
+    .saved-zones-drawer.open { display: block; }
+
+    /* 온맵 라벨 스타일들 (지번 / 합필 번호·면적 / 확정구역 명패 / 마우스 치수 툴팁 / 랜드마크) */
+    .jibun-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: #334155;
+      text-shadow: 0 0 3px #ffffff, 0 0 3px #ffffff;
+      white-space: nowrap;
+      text-align: center;
+      pointer-events: none;
+      line-height: 1.15;
+    }
+    .jibun-label .bld-sub {
+      display: block;
+      font-size: 9.5px;
+      font-weight: 800;
+      color: #1e3a8a;
+    }
+    .combine-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: #ffffff;
+      color: #0f172a;
+      border: 1.5px solid var(--planet-blue);
+      padding: 2px 7px 2px 3px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 800;
+      white-space: nowrap;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.32);
+      pointer-events: none;
+    }
+    .combine-num {
+      background: var(--planet-blue);
+      color: #ffffff;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 10px;
+      font-weight: 900;
+    }
+    .zone-summary-banner-pin {
+      display: inline-block;
+      background: rgba(37, 99, 235, 0.95);
+      color: #ffffff;
+      border: 2px solid #ffffff;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 800;
+      white-space: nowrap;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.42);
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+    }
+    .draw-measure-tooltip {
+      display: inline-block;
+      background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc;
+      border: 1px solid #38bdf8;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 11.5px;
+      line-height: 1.45;
+      white-space: nowrap;
+      pointer-events: none;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+    }
+    .landmark-pin {
+      display: inline-block;
+      background: rgba(15, 23, 42, 0.92);
+      color: #fde047;
+      border: 1.5px solid #facc15;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 800;
+      white-space: nowrap;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+      pointer-events: none;
+      transform: translate(-50%, -115%);
+    }
+
+    /* ==================== 우측 사업성 & 선택 필지 상세 대시보드 ==================== */
+    .dashboard {
+      padding: 15px 17px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      background: var(--panel);
+      border-left: 1px solid var(--border);
+    }
+    .zone-header-box {
+      background: linear-gradient(135deg, rgba(37, 99, 235, 0.22), rgba(15, 23, 42, 0.88));
+      border: 1px solid rgba(59, 130, 246, 0.5);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 9px; }
+    .kpi-card {
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 13px;
+    }
+    .kpi-label { font-size: 0.74rem; color: var(--muted); margin-bottom: 4px; }
+    .kpi-value { font-size: 1.3rem; font-weight: 800; color: var(--text); }
+    .kpi-sub { font-size: 0.72rem; color: #34d399; margin-top: 3px; }
+    .section-card {
+      background: rgba(15, 23, 42, 0.8);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 14px;
+    }
+    .section-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      margin-bottom: 9px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--accent);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
+    th, td { padding: 6px 7px; text-align: left; border-bottom: 1px solid #1e293b; }
+    th { color: var(--muted); font-weight: 600; background: rgba(2, 6, 23, 0.4); }
+    .del-row-btn {
+      background: rgba(239, 68, 68, 0.15);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.35);
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 0.7rem;
+      cursor: pointer;
+    }
+    .bar-wrap {
+      width: 100%; background: #1e293b; height: 9px;
+      border-radius: 99px; overflow: hidden; margin: 6px 0 9px;
+    }
+    .bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #3b82f6, #10b981);
+      transition: width 0.35s ease;
+    }
+    .verdict-box {
+      border-left: 4px solid #34d399;
+      background: rgba(16, 185, 129, 0.09);
+      padding: 11px 13px;
+      border-radius: 6px;
+      font-size: 0.81rem;
+      line-height: 1.56;
+    }
+    .excl-pill-wrap { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+    .excl-pill {
+      font-size: 0.72rem;
+      background: rgba(245, 158, 11, 0.14);
+      color: #fbbf24;
+      border: 1px solid rgba(245, 158, 11, 0.38);
+      padding: 2px 7px;
+      border-radius: 5px;
+    }
+
+    /* 탭 2 & 탭 3 스타일 */
+    #tab-report-view, #tab-sync-view {
+      flex-direction: column;
+      overflow-y: auto;
+      padding: 24px 32px;
+      gap: 20px;
+      background: radial-gradient(circle at top right, #1e293b 0%, #0f172a 60%);
+    }
+    .report-container {
+      max-width: 1420px; width: 100%; margin: 0 auto;
+      display: flex; flex-direction: column; gap: 20px; padding-bottom: 48px;
+    }
+    .report-banner {
+      background: linear-gradient(135deg, rgba(30, 41, 59, 0.95), rgba(15, 23, 42, 0.95));
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: 14px;
+      padding: 22px 26px;
+      display: flex; justify-content: space-between; align-items: center; gap: 20px;
+    }
+    .report-banner h1 { font-size: 1.35rem; font-weight: 800; margin-bottom: 6px; }
+    .report-banner p { font-size: 0.84rem; color: var(--muted); line-height: 1.5; }
+    .grade-badge-box {
+      display: flex; align-items: center; gap: 16px;
+      background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.4);
+      padding: 14px 20px; border-radius: 12px; min-width: 280px;
+    }
+    .grade-score { font-size: 2.1rem; font-weight: 900; color: #34d399; line-height: 1; }
+    .grade-label { font-size: 0.78rem; color: #cbd5e1; line-height: 1.45; }
+    .report-kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    .report-kpi-card {
+      background: rgba(30, 41, 59, 0.75); border: 1px solid var(--border);
+      border-radius: 12px; padding: 15px 18px; position: relative; overflow: hidden;
+    }
+    .report-kpi-card::before {
+      content: ""; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: var(--accent);
+    }
+    .report-kpi-card.emerald::before { background: #34d399; }
+    .report-kpi-card.amber::before { background: #fbbf24; }
+    .report-kpi-card.indigo::before { background: var(--indigo); }
+    .charts-grid-2col { display: grid; grid-template-columns: 1.35fr 1fr; gap: 18px; }
+    .charts-grid-equal { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .chart-card {
+      background: rgba(30, 41, 59, 0.75); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px; display: flex; flex-direction: column;
+    }
+    .chart-title { font-size: 0.94rem; font-weight: 700; color: #f8fafc; }
+    .chart-subtitle { font-size: 0.75rem; color: var(--muted); margin-top: 3px; margin-bottom: 10px; }
+    .chart-canvas-wrap { position: relative; height: 275px; width: 100%; }
+    .doc-box {
+      background: rgba(15, 23, 42, 0.85); border: 1px solid var(--border);
+      border-radius: 12px; padding: 20px;
+    }
+    .doc-box h3 {
+      font-size: 0.98rem; color: var(--accent); margin-bottom: 12px;
+      border-bottom: 1px solid var(--border); padding-bottom: 8px;
+    }
+    .tag { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.72rem; font-weight: 700; }
+    .tag.high { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+    .tag.mid { background: rgba(245, 158, 11, 0.2); color: #fbbf24; }
+    .tag.risk { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+    .tier-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+    .tier-card {
+      background: rgba(30, 41, 59, 0.82); border: 1px solid var(--border);
+      border-radius: 12px; padding: 18px; display: flex; flex-direction: column; gap: 11px;
+    }
+    .tier-badge {
+      font-size: 0.74rem; font-weight: 800; padding: 3px 10px;
+      border-radius: 99px; background: rgba(56, 189, 248, 0.18); color: var(--accent);
+    }
+    .sim-btn-row { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 8px; }
+    .sim-btn {
+      background: #1e293b; color: #f8fafc; border: 1px solid #475569;
+      padding: 8px 13px; border-radius: 8px; font-size: 0.81rem; font-weight: 600; cursor: pointer;
+    }
+    .sim-btn.warn { border-color: rgba(245, 158, 11, 0.5); color: #fbbf24; }
+    .sim-btn.emerald { border-color: rgba(16, 185, 129, 0.5); color: #34d399; }
+    .sim-btn.indigo { border-color: rgba(129, 140, 248, 0.5); color: var(--indigo); }
+
+    @media (max-width: 1220px) {
+      .planet-top-search { max-width: calc(100% - 24px); }
+      .planet-top-right { top: 56px; }
+      .planet-explore-card { top: 108px; }
+    }
+    @media print {
+      header, .planet-top-search, .planet-top-right, .planet-explore-card, .planet-bottom-center { display: none !important; }
+      body, #tab-report-view { height: auto; overflow: visible; background: #0f172a; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>🏙️ kr-far-analyzer</span>
+      <span class="badge">실제 연속지적도 · EPSG:5179 · ≥50% 선별</span>
+      <span class="ds-pill" id="headerDataSourcePill" onclick="openDataSourceModal()">🔑 실데이터 연결 필요</span>
+      <span class="sync-pill" id="headerSyncPill" onclick="switchTab('sync')">🟢 3계층 자동갱신 ON</span>
+    </div>
+
+    <div class="nav-tabs">
+      <button class="tab-btn active" id="btnTabMap" onclick="switchTab('map')">
+        🗺️ 정밀 필지 탐색 & 구역 설정
+      </button>
+      <button class="tab-btn" id="btnTabReport" onclick="switchTab('report')">
+        📊 사업성 시각화 & 종합 리포트
+      </button>
+      <button class="tab-btn" id="btnTabSync" onclick="switchTab('sync')">
+        🔄 조례·지구단위·신축/멸실 자동 갱신
+      </button>
+    </div>
+
+    <div class="controls">
+      <button class="unit-toggle" id="btnUnitToggle" onclick="toggleAreaUnit()">단위: ㎡ 보기</button>
+      <select id="agingYears" onchange="runAnalysis()">
+        <option value="30" selected>노후기준: 30년↑</option>
+        <option value="20">노후기준: 20년↑</option>
+      </select>
+      <button class="action-btn primary" onclick="saveCurrentZonePrompt()">💾 현재 구역 저장</button>
+      <button class="action-btn" onclick="window.print()">🖨️</button>
+    </div>
+  </header>
+
+  <!-- ==================== 탭 1: 부동산플래닛 스타일 정밀 지도 탐색 & 구역 설정 ==================== -->
+  <div id="tab-map-view" class="tab-view active">
+    <div class="map-wrapper">
+      <!-- 1. 상단 중앙 알약 검색창 -->
+      <div class="planet-top-search">
+        <input
+          type="text"
+          id="addressSearchInput"
+          placeholder="지역·도로명·지하철역 검색 (예: 청담동, 역삼동)"
+          onkeydown="if(event.key==='Enter') searchLocation()"
+        />
+        <select id="quickJumpSelect" onchange="quickJumpTo(this.value)">
+          <option value="">주요 지역...</option>
+          <option value="37.47955,127.00920,MOVE">서초구 예술의전당 앞 (삼성빌라)</option>
+          <option value="37.53225,127.13635,MOVE">강동구 성내3동</option>
+          <option value="37.5240,127.0480,MOVE">강남구 청담동</option>
+          <option value="37.5005,127.0365,MOVE">강남구 역삼동</option>
+          <option value="37.5405,127.1265,MOVE">강동구 천호동</option>
+          <option value="37.5445,127.0560,MOVE">성동구 성수동2가</option>
+          <option value="37.5495,126.9145,MOVE">마포구 합정동</option>
+        </select>
+        <button class="planet-search-btn" onclick="searchLocation()">검색</button>
+      </div>
+
+      <!-- 1-B. 실데이터 미연결 안내 배너 (가짜 사각형 격자 생성 전면 폐기!) -->
+      <div class="unconfigured-banner" id="unconfiguredRealDataBanner">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <strong style="color:#fbbf24;font-size:0.94rem;">⚠️ 실제 연속지적도 미연결 — 가짜 사각형 필지 생성을 중단했습니다</strong>
+          <button onclick="document.getElementById('unconfiguredRealDataBanner').style.display='none'" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:0.85rem;">✕</button>
+        </div>
+        <div style="font-size:0.8rem;color:#cbd5e1;line-height:1.56;">
+          대한민국의 실제 비정형 필지 모양(꺾인 필지, <strong>서초구 삼성빌라 사이 내부 도로 '도'</strong>, 아파트 단일 단지, 실제 지번·공유인수)을 표시하려면
+          <strong>국토교통부 브이월드 무료 API 키</strong> 또는 <strong>공식 연속지적도 SHP(.zip)/GeoJSON 파일</strong>을 연결해 주세요.
+        </div>
+        <div style="display:flex;gap:8px;margin-top:11px;flex-wrap:wrap;">
+          <button onclick="openDataSourceModal()" style="background:#2563eb;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:800;font-size:0.8rem;cursor:pointer;">🔑 브이월드 API 키 연결 / SHP 업로드</button>
+          <a href="https://www.vworld.kr/dev/v4api.do" target="_blank" rel="noopener" style="background:#1e293b;color:#38bdf8;border:1px solid #334155;padding:7px 12px;border-radius:8px;font-weight:700;font-size:0.78rem;text-decoration:none;">🌐 브이월드 무료 키 발급 (1분)↗</a>
+        </div>
+      </div>
+
+      <!-- 2. 우측 상단 지적도·지도선택 & 세로 모드 스위치 (탐색 | 합필) -->
+      <div class="planet-top-right">
+        <div class="layer-chip-group">
+          <button class="layer-chip active" id="btnToggleCadastral" onclick="toggleCadastralOverlay()">
+            지적 구획선
+          </button>
+          <button class="layer-chip" id="btnCycleBasemap" onclick="cycleBasemap()">
+            지도: 플래닛 라이트
+          </button>
+        </div>
+
+        <div class="vertical-mode-rail">
+          <button class="v-mode-btn active" id="btnModeExplore" onclick="setInteractionMode('explore')">
+            <span>🔎</span>
+            <span>탐색</span>
+          </button>
+          <button class="v-mode-btn" id="btnModeCombine" onclick="setInteractionMode('combine')">
+            <span>🧩</span>
+            <span>합필</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 3. 우측 플로팅 '건물·필지 탐색' 패널 (7단계 노후도 범례 + 무료 조건 필터) -->
+      <div class="planet-explore-card" id="planetExploreCard">
+        <div class="explore-head">
+          <span>🎨 탐색 테마 · 필터</span>
+          <button
+            id="btnToggleFilterDetail"
+            type="button"
+            style="background:none;border:none;font-size:0.76rem;cursor:pointer;color:#2563eb;font-weight:800;padding:2px 4px;"
+            onclick="toggleFilterDetailBox()"
+          >조건필터 열기 ▾</button>
+        </div>
+        <div class="explore-body">
+          <div class="theme-pills">
+            <button type="button" class="theme-pill active" id="themeBtnAging" onclick="setColorTheme('aging')">노후도</button>
+            <button type="button" class="theme-pill" id="themeBtnUtil" onclick="setColorTheme('utilization')">유효도</button>
+            <button type="button" class="theme-pill" id="themeBtnZoning" onclick="setColorTheme('zoning')">용도지역</button>
+            <button type="button" class="theme-pill" id="themeBtnNone" onclick="setColorTheme('clean')">지적만</button>
+          </div>
+
+          <div id="legendContainer">
+            <div class="legend-bar-7">
+              <span style="background:#3b82f6;"></span>
+              <span style="background:#60a5fa;"></span>
+              <span style="background:#bae6fd;"></span>
+              <span style="background:#fecdd3;"></span>
+              <span style="background:#fda4af;"></span>
+              <span style="background:#fb7185;"></span>
+              <span style="background:#e11d48;"></span>
+            </div>
+            <div class="legend-labels-7" style="margin-bottom:2px;">
+              <span>~5년</span><span>6~9</span><span>10~14</span><span>15~19</span><span>20~24</span><span>25~29</span><span>30년~</span>
+            </div>
+          </div>
+          <div id="hubAutoEnrichStatus" style="font-size:0.69rem;color:#64748b;margin-top:2px;margin-bottom:4px;display:flex;align-items:center;gap:4px;">
+            <span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#fef3c7;border:1px solid #cbd5e1;flex-shrink:0;"></span>
+            <span>연노랑: 건축물대장 미등재 · 부속필지 · 나대지</span>
+          </div>
+
+          <div class="filter-row" id="filterDetailBox" style="display:none;">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span style="font-weight:700;color:#334155;">빠른 조건 하이라이트 필터</span>
+              <span id="filterMatchSummary" style="font-size:0.71rem;font-weight:700;color:#2563eb;">전체 표시</span>
+            </div>
+            <div class="filter-chips" id="quickFilterChips">
+              <button type="button" class="f-chip active" onclick="setQuickFilter('ALL', this)">전체 보기</button>
+              <button type="button" class="f-chip" onclick="setQuickFilter('AGED30', this)">30년↑ 노후필지</button>
+              <button type="button" class="f-chip" onclick="setQuickFilter('LOW_FAR', this)">용적률 130%↓ 저이용</button>
+              <button type="button" class="f-chip" onclick="setQuickFilter('LARGE_LOT', this)">대지 300㎡↑</button>
+            </div>
+            <button
+              type="button"
+              style="margin-top:8px;width:100%;background:#0f172a;color:#fff;border:none;padding:6px;border-radius:6px;font-size:0.74rem;font-weight:700;cursor:pointer;"
+              onclick="selectFilteredInViewport()"
+            >✨ 현재 화면의 필터 조건 부합 필지 일괄 선택</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 지도 본체 -->
+      <div id="map" class="light-planet"></div>
+
+      <!-- 저장된 그린 영역 목록 팝오버 -->
+      <div class="saved-zones-drawer" id="savedZonesDrawer">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <strong style="font-size:0.9rem;">📋 저장된 그린 영역 목록 (구역 비교)</strong>
+          <button style="background:none;border:none;cursor:pointer;font-weight:800;" onclick="toggleSavedZonesDrawer()">✕</button>
+        </div>
+        <div id="savedZonesList" style="display:flex;flex-direction:column;gap:8px;font-size:0.8rem;"></div>
+      </div>
+
+      <!-- 4. 하단 중앙 플로팅 '영역 그리기(4종 도형)' & '그린 영역 목록' & 온맵 배지 토글 -->
+      <div class="planet-bottom-center">
+        <!-- 그리기 도형 4종 팝업 메뉴 (레퍼런스 동일: 다각형 · 사각형 · 원형 · 필지합필) -->
+        <div class="draw-shape-menu" id="drawShapeMenu">
+          <button class="shape-item-btn" id="shapeBtnPoly" onclick="startDrawShape('polygon')">
+            <span style="font-size:1.1rem;">⬠</span>
+            <span>다각형</span>
+          </button>
+          <button class="shape-item-btn" id="shapeBtnBox" onclick="startDrawShape('box')">
+            <span style="font-size:1.1rem;">▭</span>
+            <span>사각형</span>
+          </button>
+          <button class="shape-item-btn" id="shapeBtnCircle" onclick="startDrawShape('circle')">
+            <span style="font-size:1.1rem;">◯</span>
+            <span>원형 반경</span>
+          </button>
+          <button class="shape-item-btn" id="shapeBtnCombine" onclick="setInteractionMode('combine')">
+            <span style="font-size:1.1rem;">👆</span>
+            <span>필지 합필</span>
+          </button>
+          <button class="shape-item-btn" style="color:#dc2626;" onclick="clearZoneSelection()">
+            <span style="font-size:1.1rem;">🗑️</span>
+            <span>초기화</span>
+          </button>
+        </div>
+
+        <div class="bottom-pill-bar">
+          <button class="planet-pill-btn primary-blue" id="btnOpenDrawMenu" onclick="toggleDrawMenu()">
+            ✏️ 영역 그리기
+          </button>
+          <button class="planet-pill-btn finish-green" id="btnFinishPolygon" style="display:none;" onclick="finishDrawing()">
+            ✅ 다각형 구역 확정
+          </button>
+          <button class="planet-pill-btn" onclick="toggleSavedZonesDrawer()">
+            📋 그린 영역 목록 (<span id="savedZoneCount">0</span>)
+          </button>
+          <button class="sub-toggle-pill active" id="pillIncludeRoads" onclick="toggleIncludeRoads()">🛣️ 도로필지 포함: ON</button>
+          <button class="sub-toggle-pill active" id="pillShowJibun" onclick="toggleJibunLabels()">지번 표시</button>
+          <button class="sub-toggle-pill" id="pillShowCombineBadges" onclick="toggleCombineBadges()">번호·면적 배지</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== 우측 정밀 구역 명세 & 사업성 패널 ==================== -->
+    <div class="dashboard">
+      <div style="display:flex;justify-content:space-between;align-items:center;background:rgba(2,6,23,0.65);border:1px solid #334155;border-radius:8px;padding:7px 11px;font-size:0.73rem;color:#cbd5e1;gap:8px;flex-wrap:wrap;">
+        <span>📅 토지·법규 기준일: <strong id="dataRefDateText" style="color:#38bdf8;">2026.12.08</strong> · <span style="color:#fbbf24;">⚠️ 초기 검토용 참고 추정치 (인허가 확정값 아님)</span></span>
+        <a href="https://www.eum.go.kr/web/ar/lu/luLandDet.jsp" target="_blank" rel="noopener" style="color:#60a5fa;font-weight:700;text-decoration:none;white-space:nowrap;">🔗 토지이음 공식확인 ↗</a>
+      </div>
+
+      <div class="zone-header-box">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:0.88rem;font-weight:800;color:#93c5fd;" id="zoneHeaderTitle">
+            📍 현재 설정된 정비사업 구역
+          </span>
+          <span style="font-size:0.73rem;color:#34d399;font-weight:700;" id="selectionModeBadge">포함률 ≥ 50% 선별</span>
+        </div>
+        <div style="font-size:0.8rem;color:#e2e8f0;margin-top:6px;line-height:1.45;" id="selectionSummaryLine">
+          로열블루 외곽선(━) 안쪽의 필지들이 현재 확정된 사업구역입니다.
+        </div>
+        <!-- [피드백 1 반영] 필지 편입·제척 및 도로 포함 여부 조정 시 전·후 비교 배너 + 원상복구 버튼 -->
+        <div id="boundaryDeltaBox" style="display:none;margin-top:8px;background:rgba(15,23,42,0.88);border:1px solid rgba(56,189,248,0.45);border-radius:8px;padding:8px 10px;font-size:0.75rem;line-height:1.5;"></div>
+        <div class="excl-pill-wrap" id="excludedPillsBox"></div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">선택 구역 조례 용적률 가중평균</div>
+          <div class="kpi-value" id="kpiWeightedFar">-</div>
+          <div class="kpi-sub" id="kpiWeightedBcr">현황 달성 용적률: -</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">개발 가용 연면적 (Capacity Gap)</div>
+          <div class="kpi-value" id="kpiCapacityGap" style="color:#34d399;">-</div>
+          <div class="kpi-sub" id="kpiMaxLegalArea">조례 상한 연면적: -</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">확정 구역 토지면적 / 공시지가 합계</div>
+          <div class="kpi-value" id="kpiArea">-</div>
+          <div class="kpi-sub" id="kpiParcels">선택 필지: -</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">건축물 노후도 (동수 / 연면적)</div>
+          <div class="kpi-value" id="kpiAging" style="color:#fbbf24;">-</div>
+          <div class="kpi-sub" id="kpiAgingSub">-</div>
+        </div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">
+          <span>📐 확정 구역 용도지역·적용 법규 위계별 용적률</span>
+          <span style="font-size:0.72rem;color:var(--muted);" id="dupStatusLabel">1순위 지구단위 → 2순위 조례</span>
+        </div>
+        <div id="legalHierarchyNote" style="font-size:0.73rem;color:#94a3b8;margin-bottom:7px;line-height:1.4;"></div>
+        <table>
+          <thead>
+            <tr>
+              <th>용도지역 / 적용 법규 층위</th>
+              <th>편입 면적</th>
+              <th>비중</th>
+              <th>건폐율</th>
+              <th>유효 용적률</th>
+            </tr>
+          </thead>
+          <tbody id="zoningTableBody"></tbody>
+        </table>
+      </div>
+
+      <!-- [사용자 보완점 2 반영] 편입 도로(지목: 도) 및 지분쪼개기(다수 공유인) 세부 진단 카드 -->
+      <div class="section-card" style="border-color:rgba(56,189,248,0.4);">
+        <div class="section-title">
+          <span>🛣️ 편입 도로(지목: 도) 및 지분쪼개기·소유주 현황</span>
+          <button
+            id="btnDashToggleRoads"
+            onclick="toggleIncludeRoads()"
+            style="background:#0284c7;color:#fff;border:none;padding:3px 9px;border-radius:999px;font-size:0.71rem;font-weight:800;cursor:pointer;"
+          >도로 포함 ON</button>
+        </div>
+        <div id="roadSummaryBox" style="font-size:0.77rem;color:#e2e8f0;line-height:1.52;margin-bottom:8px;">
+          구역 내 도로 편입 현황을 분석 중입니다...
+        </div>
+        <div style="max-height:175px;overflow-y:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>도로 지번</th>
+                <th>도로구간 / 소유구분</th>
+                <th>면적</th>
+                <th>소유주 수</th>
+                <th>지분쪼개기 진단</th>
+                <th>제척</th>
+              </tr>
+            </thead>
+            <tbody id="roadTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">
+          <span>📊 용적률 소진율 및 종상향 시뮬레이션</span>
+        </div>
+        <div style="font-size:0.79rem;display:flex;justify-content:space-between;">
+          <span>현황 용적률연면적: <strong id="barCurText">-</strong></span>
+          <span>조례 상한: <strong id="barMaxText">-</strong></span>
+        </div>
+        <div class="bar-wrap"><div class="bar-fill" id="farProgressBar" style="width:0%"></div></div>
+        <div style="font-size:0.77rem;color:var(--muted);" id="simUpzoneText"></div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title">
+          <span>🧩 선택 구역 편입 필지 명세 (클릭 시 이동 · 개별 제척 가능)</span>
+          <span style="font-size:0.72rem;color:#93c5fd;" id="selectedListCountLabel">0필지</span>
+        </div>
+        <div style="max-height:210px;overflow-y:auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>지번 / 건물명</th>
+                <th>대지면적</th>
+                <th>현황용적률</th>
+                <th>연한</th>
+                <th>제척</th>
+              </tr>
+            </thead>
+            <tbody id="landmarkTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="section-card">
+        <div class="section-title"><span>💡 선택 구역 실시간 AI 사업성 종합 의견</span></div>
+        <div class="verdict-box" id="verdictBox">분석 데이터를 불러오는 중입니다...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 탭 2: 사업성 시각화 & 종합 리포트 ==================== -->
+  <div id="tab-report-view" class="tab-view">
+    <div class="report-container">
+      <div class="report-banner">
+        <div>
+          <span class="badge" style="margin-bottom:8px;display:inline-block;">동적 구역 연동 종합 사업성 리포트</span>
+          <h1 id="repTitle">사용자 지정 구역 정비사업 사업성 종합 평가</h1>
+          <p id="repSubtitle">지도에서 확정한 구역(로열블루 통합 경계선 내 필지) 기준 실시간 리포트입니다.</p>
+        </div>
+        <div class="grade-badge-box">
+          <div class="grade-score" id="repGrade">A</div>
+          <div class="grade-label" id="repGradeDesc">사업성 지표를 계산 중입니다...</div>
+        </div>
+      </div>
+
+      <div class="report-kpi-row">
+        <div class="report-kpi-card">
+          <div class="kpi-label">현황 달성 용적률 → 조례 가중평균</div>
+          <div class="kpi-value" id="repFarCompare">-</div>
+          <div class="kpi-sub" id="repFarSub">-</div>
+        </div>
+        <div class="report-kpi-card emerald">
+          <div class="kpi-label">기본 개발 가용 연면적 (Capacity Gap)</div>
+          <div class="kpi-value" id="repCapGap" style="color:#34d399;">-</div>
+          <div class="kpi-sub" id="repCapGapUpzone">-</div>
+        </div>
+        <div class="report-kpi-card amber">
+          <div class="kpi-label">선택 구역 건축물 노후도</div>
+          <div class="kpi-value" id="repAgingCompare" style="color:#fbbf24;">-</div>
+          <div class="kpi-sub" id="repAgingSub">-</div>
+        </div>
+        <div class="report-kpi-card indigo">
+          <div class="kpi-label">추정 추가 공급 세대수 / 공시지가 합계</div>
+          <div class="kpi-value" id="repUnits" style="color:var(--indigo);">-</div>
+          <div class="kpi-sub" id="repLandPriceSub">공시지가 합계: -</div>
+        </div>
+      </div>
+
+      <div class="charts-grid-2col">
+        <div class="chart-card">
+          <div class="chart-title">📈 선택 구역 개발 시나리오별 연면적 및 Capacity Gap 시뮬레이션</div>
+          <div class="chart-subtitle">기축 용적률산정용연면적 대비 현행 조례 · 종상향 기본(275%) · 모아타운 특례(300%)</div>
+          <div class="chart-canvas-wrap"><canvas id="chartScenarioGap"></canvas></div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-title">🍩 확정 구역 필지 용도지역 면적 비중</div>
+          <div class="chart-subtitle">통합 구역 내 편입 필지(≥50%) 기준 용도지역 구성</div>
+          <div class="chart-canvas-wrap"><canvas id="chartZoningDoughnut"></canvas></div>
+        </div>
+      </div>
+
+      <div class="charts-grid-equal">
+        <div class="chart-card">
+          <div class="chart-title">🏢 구역 내 주요 필지별 현황 용적률 비교 (상·하위 대표 필지)</div>
+          <div class="chart-subtitle">저이용 사업성 견인 필지(초록) vs 고밀 용적률 소진 필지(빨강)</div>
+          <div class="chart-canvas-wrap"><canvas id="chartLandmarkFar"></canvas></div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-title">⏳ 선택 구역 노후도 달성률 및 법정 기준선 비교</div>
+          <div class="chart-subtitle">가로주택정비 법정 기준(66.7%) 및 모아타운 완화 기준(57.0%) 비교</div>
+          <div class="chart-canvas-wrap"><canvas id="chartAgingBar"></canvas></div>
+        </div>
+      </div>
+
+      <div class="charts-grid-2col">
+        <div class="chart-card">
+          <div class="chart-title">🏗️ 선택 구역 건축물 준공연대별 분포 (동수 및 연면적)</div>
+          <div class="chart-subtitle">확정 구역 내 현존 건축물의 준공 시기 분포</div>
+          <div class="chart-canvas-wrap"><canvas id="chartDecadeDist"></canvas></div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-title">🎯 선택 구역 5대 사업성 스코어카드</div>
+          <div class="chart-subtitle">용적률 잔여용량 · 동수 노후도 · 연면적 노후도 · 대지규모 적정성 · 종상향 잠재력</div>
+          <div class="chart-canvas-wrap"><canvas id="chartRadarScore"></canvas></div>
+        </div>
+      </div>
+
+      <div class="doc-box">
+        <h3>📋 선택 구역 개발 시나리오별 정량 비교표</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>구분 (시나리오)</th>
+              <th>적용 용적률</th>
+              <th>최대 허용 연면적</th>
+              <th>현황 용적률연면적</th>
+              <th>순증 개발 가용 연면적 (Capacity Gap)</th>
+              <th>추정 추가 세대수 (84㎡ 환산)</th>
+            </tr>
+          </thead>
+          <tbody id="repScenarioTableBody"></tbody>
+        </table>
+      </div>
+
+      <!-- [피드백 1·2·3 통합 반영] 4단계 개략 사업수지(Pro-Forma) 파이프라인 & 법규 위계·주요 산출 가정 고지 -->
+      <div class="doc-box" style="border-color:rgba(56,189,248,0.45);">
+        <h3>💰 초기 타당성 검토용 4단계 개략 사업수지 추산 (참고용 추정치) & 법규 적용 위계</h3>
+        <div id="repProFormaBox" style="font-size:0.82rem;line-height:1.6;color:#e2e8f0;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== 탭 3: 3계층 자동 갱신 센터 ==================== -->
+  <div id="tab-sync-view" class="tab-view">
+    <div class="report-container">
+      <div class="report-banner">
+        <div>
+          <span class="badge" style="margin-bottom:8px;display:inline-block;">3-Tier Differential Auto-Sync Engine</span>
+          <h1>조례 · 지구단위계획 · 필지별 신축/멸실 차등 자동 갱신 센터</h1>
+          <p>
+            • <strong>[Tier 1 조례: 주 1회] · [Tier 2 용도지역·지구단위계획: 월 1회+고시 웹훅] · [Tier 3 신축·멸실: 일 1회 증분(Delta)]</strong> 차등 주기로 동기화합니다.
+          </p>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px;min-width:240px;">
+          <button class="action-btn primary" style="padding:10px 15px;font-size:0.88rem;" onclick="triggerManualSync('all')">
+            🔄 전체 계층 지금 즉시 동기화
+          </button>
+          <label style="display:flex;align-items:center;gap:8px;font-size:0.8rem;color:#cbd5e1;cursor:pointer;justify-content:center;">
+            <input type="checkbox" id="chkMasterScheduler" checked onchange="saveSyncPolicy()" />
+            백그라운드 자동 갱신 스케줄러 가동
+          </label>
+        </div>
+      </div>
+
+      <div class="tier-grid" id="tierCardsContainer"></div>
+
+      <div class="doc-box" style="border-color:rgba(16,185,129,0.4);">
+        <h3>⚡ 원천 데이터 실시간 변동 감지(Change Detection) 실증 테스트</h3>
+        <div class="sim-btn-row">
+          <button class="sim-btn warn" onclick="simulateSyncEvent('NEW_BUILD')">🏗️ 신축 다세대 준공 감지 (노후도 하락 경보)</button>
+          <button class="sim-btn emerald" onclick="simulateSyncEvent('DEMOLISHED')">🏚️ 노후 단독 철거·멸실 감지 (나대지 전환)</button>
+          <button class="sim-btn indigo" onclick="simulateSyncEvent('DISTRICT_PLAN')">📜 지구단위계획 변경고시 (+20%p 완화)</button>
+          <button class="sim-btn indigo" onclick="simulateSyncEvent('ORDINANCE')">⚖️ 서울시 조례 개정 (2종일반 200%→220%)</button>
+          <button class="sim-btn" onclick="simulateSyncEvent('RESET')">↩️ 초기 기준 데이터로 원상복구</button>
+        </div>
+      </div>
+
+      <div class="doc-box">
+        <h3>🕒 자동 갱신 실행 이력 및 필지·법령 변동 영향도 로그</h3>
+        <table>
+          <thead>
+            <tr>
+              <th>감지 시각 (KST)</th>
+              <th>구분</th>
+              <th>변동 내역 및 상세 설명</th>
+              <th>사업성 자동 재산출 영향도</th>
+            </tr>
+          </thead>
+          <tbody id="syncLogTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. EPSG:5179 정밀 투영 & Sutherland-Hodgman 다각형 클리핑 (실시간 ≥50% 판정용)
+    // =========================================================================
+    const _A = 6378137.0, _F = 1.0 / 298.257222101;
+    const _E2 = 2 * _F - _F * _F, _EP2 = _E2 / (1 - _E2);
+    const _K0 = 0.9996, _LON0 = 127.5 * Math.PI / 180, _LAT0 = 38.0 * Math.PI / 180;
+    const _FE = 1000000.0, _FN = 2000000.0;
+
+    function meridianArc(latRad) {
+      const e4 = _E2 * _E2, e6 = e4 * _E2;
+      return _A * (
+        (1 - _E2 / 4 - 3 * e4 / 64 - 5 * e6 / 256) * latRad
+        - (3 * _E2 / 8 + 3 * e4 / 32 + 45 * e6 / 1024) * Math.sin(2 * latRad)
+        + (15 * e4 / 256 + 45 * e6 / 1024) * Math.sin(4 * latRad)
+        - (35 * e6 / 3072) * Math.sin(6 * latRad)
+      );
+    }
+    const _M0 = meridianArc(_LAT0);
+
+    function wgs84To5179(lon, lat) {
+      const latR = lat * Math.PI / 180, lonR = lon * Math.PI / 180;
+      const sinLat = Math.sin(latR), cosLat = Math.cos(latR), tanLat = Math.tan(latR);
+      const n = _A / Math.sqrt(1 - _E2 * sinLat * sinLat);
+      const t = tanLat * tanLat, c = _EP2 * cosLat * cosLat;
+      const a = cosLat * (lonR - _LON0), m = meridianArc(latR);
+      const x = _FE + _K0 * n * (a + (1 - t + c) * Math.pow(a, 3) / 6 + (5 - 18 * t + t * t + 72 * c - 58 * _EP2) * Math.pow(a, 5) / 120);
+      const y = _FN + _K0 * (m - _M0 + n * tanLat * (a * a / 2 + (5 - t + 9 * c + 4 * c * c) * Math.pow(a, 4) / 24));
+      return [x, y];
+    }
+
+    function signedArea5179(pts) {
+      if (pts.length < 3) return 0;
+      let acc = 0;
+      for (let i = 0; i < pts.length; i++) {
+        const [x1, y1] = pts[i], [x2, y2] = pts[(i + 1) % pts.length];
+        acc += x1 * y2 - x2 * y1;
+      }
+      return 0.5 * acc;
+    }
+    function polyArea5179(pts) { return Math.abs(signedArea5179(pts)); }
+    function ensureCCW(pts) { return signedArea5179(pts) < 0 ? [...pts].reverse() : pts; }
+
+    function clipPolygonByConvex(subjectPts, clipPtsRaw) {
+      if (subjectPts.length < 3 || clipPtsRaw.length < 3) return [];
+      const clip = ensureCCW(clipPtsRaw);
+      let output = [...subjectPts];
+      const isInside = (a, b, p) => ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) >= -1e-9;
+      const intersect = (a, b, s, e) => {
+        const dc = [a[0] - b[0], a[1] - b[1]], dp = [s[0] - e[0], s[1] - e[1]];
+        const n1 = a[0] * b[1] - a[1] * b[0], n2 = s[0] * e[1] - s[1] * e[0];
+        const denom = dc[0] * dp[1] - dc[1] * dp[0];
+        if (Math.abs(denom) < 1e-12) return e;
+        return [(n1 * dp[0] - n2 * dc[0]) / denom, (n1 * dp[1] - n2 * dc[1]) / denom];
+      };
+      for (let i = 0; i < clip.length; i++) {
+        const a = clip[i], b = clip[(i + 1) % clip.length];
+        const input = output;
+        output = [];
+        if (!input.length) break;
+        let s = input[input.length - 1];
+        for (const e of input) {
+          if (isInside(a, b, e)) {
+            if (!isInside(a, b, s)) output.push(intersect(a, b, s, e));
+            output.push(e);
+          } else if (isInside(a, b, s)) {
+            output.push(intersect(a, b, s, e));
+          }
+          s = e;
+        }
+      }
+      return output;
+    }
+
+    function isConvex5179(ptsCCW) {
+      if (ptsCCW.length <= 3) return ptsCCW.length === 3;
+      for (let i = 0; i < ptsCCW.length; i++) {
+        const p0 = ptsCCW[(i - 1 + ptsCCW.length) % ptsCCW.length];
+        const p1 = ptsCCW[i];
+        const p2 = ptsCCW[(i + 1) % ptsCCW.length];
+        if ((p1[0] - p0[0]) * (p2[1] - p1[1]) - (p1[1] - p0[1]) * (p2[0] - p1[0]) < -1e-5) return false;
+      }
+      return true;
+    }
+
+    function earClipTriangulate5179(poly) {
+      let rem = ensureCCW(poly);
+      if (rem.length <= 3) return rem.length === 3 ? [rem] : [];
+      const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+      const inTri = (p, a, b, c) => cross(a, b, p) >= -1e-6 && cross(b, c, p) >= -1e-6 && cross(c, a, p) >= -1e-6;
+      const tris = [];
+      let guard = 0;
+      while (rem.length > 3 && guard++ < 200) {
+        let found = false;
+        const m = rem.length;
+        for (let i = 0; i < m; i++) {
+          const a = rem[(i - 1 + m) % m], b = rem[i], c = rem[(i + 1) % m];
+          if (cross(a, b, c) <= 1e-6) continue;
+          let hit = false;
+          for (let j = 0; j < m; j++) {
+            if (j === (i - 1 + m) % m || j === i || j === (i + 1) % m) continue;
+            if (inTri(rem[j], a, b, c)) { hit = true; break; }
+          }
+          if (!hit) {
+            tris.push([a, b, c]);
+            rem.splice(i, 1);
+            found = true;
+            break;
+          }
+        }
+        if (!found) break;
+      }
+      if (rem.length === 3) tris.push(rem);
+      return tris;
+    }
+
+    function getOverlapRatioClient(drawnLonLatRing, feature) {
+      const drawn5179 = ensureCCW(drawnLonLatRing.map(([lon, lat]) => wgs84To5179(lon, lat)));
+      const pCoords = feature.geometry.coordinates[0].slice(0, -1);
+      const p5179 = ensureCCW(pCoords.map(([lon, lat]) => wgs84To5179(lon, lat)));
+      const pArea = polyArea5179(p5179);
+      if (pArea <= 0) return 0;
+      const parts = isConvex5179(p5179) ? [p5179] : earClipTriangulate5179(p5179);
+      let inter = 0;
+      for (const part of parts) {
+        const cl = clipPolygonByConvex(drawn5179, part);
+        if (cl.length >= 3) inter += polyArea5179(cl);
+      }
+      return Math.min(1.0, inter / pArea);
+    }
+
+    function makeCirclePolygonLonLat(centerLat, centerLon, radiusMeters, segments = 48) {
+      const latRad = centerLat * Math.PI / 180;
+      const dLat = radiusMeters / 111320.0;
+      const dLon = radiusMeters / (111320.0 * Math.cos(latRad));
+      const ring = [];
+      for (let i = 0; i < segments; i++) {
+        const ang = (2 * Math.PI * i) / segments;
+        ring.push([
+          Number((centerLon + Math.cos(ang) * dLon).toFixed(7)),
+          Number((centerLat + Math.sin(ang) * dLat).toFixed(7))
+        ]);
+      }
+      ring.push([...ring[0]]);
+      return ring;
+    }
+
+    // =========================================================================
+    // 2. 상태 관리 & 단위 변환 (㎡ ↔ 평) & 저장된 영역 목록
+    // =========================================================================
+    let savedZones = [];
+
+    let currentTab = 'map';
+    let usePyeong = false;
+    let interactionMode = 'explore'; // 'explore' | 'combine'
+    let colorTheme = 'aging';        // 'aging' | 'utilization' | 'zoning' | 'clean'
+    let showCadastral = true;
+    let showJibunLabels = true;
+    let showCombineBadges = false;
+    let includeRoads = true;         // 구역 설정 시 도로 필지(지목: 도) 편입 여부
+    let quickFilter = 'ALL';         // 'ALL' | 'AGED30' | 'LOW_FAR' | 'LARGE_LOT'
+    let basemapIdx = 0;              // 0: 플래닛 라이트, 1: 위성지도, 2: 다크 GIS
+
+    let viewportFeatures = [];
+    let knownParcelsMap = new Map();
+    let parcelLayerByPnu = new Map();
+    let pendingOpenPopupPnu = null;
+    let orderedSelectedPnus = [];    // 합필 순서(①, ②...) 보존 배열
+    let selectedPnuSet = new Set();
+    let previewExcludedSet = new Set();
+    let currentZoneName = '사용자 지정 사업구역';
+    let currentPolygonGeoJSON = null;
+    let useManualPnuOverride = false;
+    let baselineZoneSnapshot = null; // [피드백 1] 경계 조정 전·후 비교 및 원상복구용 스냅샷
+    let captureBaselineNext = true;
+    let latestZoneData = null;
+    let latestSyncData = null;
+    let chartInstances = {};
+
+    let drawMode = null;             // null | 'polygon' | 'box' | 'circle'
+    let drawPoints = [];
+    let drawVertexMarkers = [];
+    let drawSketchLayer = null;
+    let committedBrushLayer = null;
+    let drawTooltipMarker = null;
+
+    function fmtArea(m2) {
+      const v = Number(m2 || 0);
+      if (usePyeong) return `${(v * 0.3025).toLocaleString(undefined, { maximumFractionDigits: 1 })}평`;
+      return `${v.toLocaleString(undefined, { maximumFractionDigits: 1 })}㎡`;
+    }
+
+    function toggleAreaUnit() {
+      usePyeong = !usePyeong;
+      document.getElementById('btnUnitToggle').textContent = usePyeong ? '단위: 평 보기' : '단위: ㎡ 보기';
+      renderLabelsAndBadges();
+      if (latestZoneData) renderDashboardMetrics(latestZoneData);
+    }
+
+    // =========================================================================
+    // 3. Leaflet 지도 & 레이어 Pane 계층 구성 (통합 구역 외곽선이 최상단에 선명히 보이도록 분리!)
+    // =========================================================================
+    const map = L.map('map', { doubleClickZoom: false, zoomControl: false }).setView([37.47955, 127.00920], 17);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+    // 지도 위 플로팅 UI 카드 클릭/스크롤이 Leaflet 지도로 새어나가지 않도록 완벽 격리
+    ['.planet-top-search', '.planet-top-right', '#planetExploreCard', '.planet-bottom-center', '#savedZonesDrawer'].forEach(sel => {
+      const el = document.querySelector(sel);
+      if (el) {
+        L.DomEvent.disableClickPropagation(el);
+        L.DomEvent.disableScrollPropagation(el);
+      }
+    });
+
+    map.createPane('footprintPane');
+    map.getPane('footprintPane').style.zIndex = 410;
+    map.getPane('footprintPane').style.pointerEvents = 'none';
+
+    map.createPane('parcelPane');
+    map.getPane('parcelPane').style.zIndex = 420;
+
+    map.createPane('zoneBoundaryPane');
+    map.getPane('zoneBoundaryPane').style.zIndex = 460;
+    map.getPane('zoneBoundaryPane').style.pointerEvents = 'none';
+
+    map.createPane('labelPane');
+    map.getPane('labelPane').style.zIndex = 480;
+    map.getPane('labelPane').style.pointerEvents = 'none';
+
+    map.on('popupopen', () => {
+      if (drawMode || interactionMode === 'combine') map.closePopup();
+    });
+
+    const osmLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19, attribution: '&copy; OpenStreetMap'
+    }).addTo(map);
+
+    const vworldBaseLayer = L.tileLayer('/api/v1/tiles/vworld/Base/{z}/{y}/{x}', {
+      maxZoom: 19, minZoom: 6, attribution: '&copy; 국토교통부 V-World'
+    });
+    const vworldSatLayer = L.tileLayer('/api/v1/tiles/vworld/Satellite/{z}/{y}/{x}', {
+      maxZoom: 19, minZoom: 6, attribution: '&copy; 국토교통부 V-World'
+    });
+    const vworldHybridLayer = L.tileLayer('/api/v1/tiles/vworld/Hybrid/{z}/{y}/{x}', {
+      maxZoom: 19, minZoom: 6, attribution: '&copy; 국토교통부 V-World'
+    });
+    const satelliteLayer = L.tileLayer(
+      'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      { maxZoom: 19, attribution: 'Tiles &copy; Esri' }
+    );
+
+    let datasourceStatus = { is_real_data_connected: false, vworld_configured: false, mode: 'UNCONFIGURED', local_files: [] };
+
+    const footprintsGroup = L.layerGroup().addTo(map);
+    let parcelsLayer = null;
+    const zoneBoundaryGroup = L.layerGroup().addTo(map);
+    const labelsGroup = L.layerGroup().addTo(map);
+    const LANDMARK_PINS = [];
+
+    function applyActiveBasemap() {
+      const mapEl = document.getElementById('map');
+      const btn = document.getElementById('btnCycleBasemap');
+      [osmLayer, vworldBaseLayer, vworldSatLayer, vworldHybridLayer, satelliteLayer].forEach(l => {
+        if (map.hasLayer(l)) map.removeLayer(l);
+      });
+      mapEl.classList.remove('light-planet', 'dark-basemap');
+
+      if (datasourceStatus.vworld_configured) {
+        if (basemapIdx === 0) {
+          vworldBaseLayer.addTo(map);
+          btn.textContent = '지도: 브이월드 한국지도';
+        } else if (basemapIdx === 1) {
+          vworldSatLayer.addTo(map);
+          vworldHybridLayer.addTo(map);
+          btn.textContent = '지도: 브이월드 위성+지명';
+        } else {
+          osmLayer.addTo(map);
+          mapEl.classList.add('light-planet');
+          btn.textContent = '지도: OSM 라이트';
+        }
+      } else {
+        if (basemapIdx === 0) {
+          osmLayer.addTo(map);
+          mapEl.classList.add('light-planet');
+          btn.textContent = '지도: OSM 라이트';
+        } else if (basemapIdx === 1) {
+          satelliteLayer.addTo(map);
+          btn.textContent = '지도: 위성사진';
+        } else {
+          osmLayer.addTo(map);
+          mapEl.classList.add('dark-basemap');
+          btn.textContent = '지도: 다크 GIS';
+        }
+      }
+      refreshParcelStyles();
+    }
+
+    function cycleBasemap() {
+      basemapIdx = (basemapIdx + 1) % 3;
+      applyActiveBasemap();
+    }
+
+    function toggleCadastralOverlay() {
+      showCadastral = !showCadastral;
+      document.getElementById('btnToggleCadastral').classList.toggle('active', showCadastral);
+      refreshParcelStyles();
+      renderFootprints();
+    }
+
+    // =========================================================================
+    // 4. 부동산플래닛 7단계 컬러맵 & 테마(노후도·유효도·용도지역) 스타일러
+    // =========================================================================
+    function getAging7Color(age) {
+      if (age <= 5) return '#3b82f6';
+      if (age <= 9) return '#60a5fa';
+      if (age <= 14) return '#bae6fd';
+      if (age <= 19) return '#fecdd3';
+      if (age <= 24) return '#fda4af';
+      if (age <= 29) return '#fb7185';
+      return '#e11d48';
+    }
+
+    function getThemeFillColor(p) {
+      if (p.change_status === 'NEW_BUILD') return '#8b5cf6';
+      if (p.change_status === 'DEMOLISHED') return '#94a3b8';
+
+      if (colorTheme === 'clean') return '#fef9c3';
+      if (colorTheme === 'aging') {
+        // 실제 건축물연한이 조회된 필지만 7단계 노후도 색상 적용, 미조회 실필지는 연한 중립 지적 톤으로 정직하게 표시!
+        if (p.building_age === null || p.building_age === undefined) {
+          if (p.jimok_nm === '공' || p.jimok_nm === '임' || p.jimok_nm === '전' || p.jimok_nm === '답') return '#dcfce7';
+          if (p.jimok_nm === '학' || p.jimok_nm === '종') return '#e0e7ff';
+          return '#fef3c7';
+        }
+        return getAging7Color(p.building_age);
+      }
+      if (colorTheme === 'utilization') {
+        if (!p.far_utilization_pct || p.far_utilization_pct <= 0) return '#e2e8f0';
+        const u = p.far_utilization_pct;
+        if (u < 45) return '#10b981';
+        if (u < 70) return '#34d399';
+        if (u < 90) return '#fde047';
+        if (u <= 100) return '#fb923c';
+        return '#ef4444';
+      }
+      if (colorTheme === 'zoning') {
+        if (!p.zoning_code_verified) return '#e2e8f0';
+        if (p.zoning_code === 'UQA111' || p.zoning_code === 'UQA112' || p.zoning_code === 'UQA121') return '#fef08a';
+        if (p.zoning_code === 'UQA122') return '#fde047';
+        if (p.zoning_code === 'UQA123') return '#fb923c';
+        if (p.zoning_code === 'UQA130') return '#c084fc';
+        if (p.zoning_code && p.zoning_code.startsWith('UQA2')) return '#f472b6';
+        if (p.zoning_code && p.zoning_code.startsWith('UQA3')) return '#93c5fd';
+        if (p.zoning_code && p.zoning_code.startsWith('UQA4')) return '#86efac';
+        return '#93c5fd';
+      }
+      return '#fef3c7';
+    }
+
+    function matchesQuickFilter(p) {
+      if (quickFilter === 'ALL') return true;
+      if (p.is_road) return false;
+      if (quickFilter === 'AGED30') return Boolean(p.has_building) && p.building_age !== null && p.building_age !== undefined && p.building_age >= 30;
+      if (quickFilter === 'LOW_FAR') return Boolean(p.has_building) && Number(p.vl_rat || 0) > 0 && Number(p.vl_rat) <= 130;
+      if (quickFilter === 'LARGE_LOT') return Number(p.land_area_m2 || 0) >= 300;
+      return true;
+    }
+
+    function toggleFilterDetailBox() {
+      const box = document.getElementById('filterDetailBox');
+      const btn = document.getElementById('btnToggleFilterDetail');
+      if (!box) return;
+      const isHidden = (box.style.display === 'none' || getComputedStyle(box).display === 'none');
+      box.style.display = isHidden ? 'block' : 'none';
+      if (btn) btn.textContent = isHidden ? '조건필터 닫기 ▴' : '조건필터 열기 ▾';
+      if (isHidden) updateFilterMatchSummary();
+    }
+
+    function updateFilterMatchSummary() {
+      const el = document.getElementById('filterMatchSummary');
+      if (!el) return;
+      const lots = viewportFeatures.filter(f => !f.properties.is_road);
+      if (!lots.length) {
+        el.textContent = '필지 로딩 대기';
+        return;
+      }
+      if (quickFilter === 'ALL') {
+        el.textContent = `전체 ${lots.length}필지`;
+        return;
+      }
+      const matchedCnt = lots.filter(f => matchesQuickFilter(f.properties)).length;
+      el.textContent = `부합 ${matchedCnt} / ${lots.length}필지`;
+    }
+
+    function getParcelStyle(feature) {
+      const p = feature.properties;
+      const isSelected = selectedPnuSet.has(p.pnu);
+      const isExcl = previewExcludedSet.has(p.pnu);
+
+      // 도로 필지(지목: 도) 전용 스타일 — 대지 연석과 0.00m 밀착된 연속 실선 구획으로 선택 가능한 도로 필지임을 명확히 표현!
+      if (p.is_road) {
+        const risk = p.share_split_risk || 'NONE';
+        if (isSelected) {
+          const rColor = risk === 'HIGH' ? '#e11d48' : (risk === 'CAUTION' ? '#d97706' : '#0284c7');
+          const rFill = risk === 'HIGH' ? '#fb7185' : (risk === 'CAUTION' ? '#fbbf24' : '#38bdf8');
+          return {
+            pane: 'parcelPane',
+            color: rColor,
+            weight: 1.5,
+            lineJoin: 'round',
+            fillColor: rFill,
+            fillOpacity: 0.46
+          };
+        }
+        if (isExcl) {
+          return {
+            pane: 'parcelPane',
+            color: '#d97706',
+            weight: 1.2,
+            dashArray: '3, 3',
+            lineJoin: 'round',
+            fillColor: '#94a3b8',
+            fillOpacity: 0.18
+          };
+        }
+        if (!includeRoads) {
+          return {
+            pane: 'parcelPane',
+            color: 'transparent',
+            weight: 0,
+            fillOpacity: 0.0
+          };
+        }
+        const roadDimmed = quickFilter !== 'ALL';
+        return {
+          pane: 'parcelPane',
+          color: showCadastral
+            ? (roadDimmed
+                ? 'rgba(148,163,184,0.28)'
+                : (risk === 'HIGH' ? 'rgba(225,29,72,0.74)' : (risk === 'CAUTION' ? 'rgba(217,119,6,0.70)' : 'rgba(100,116,139,0.55)')))
+            : 'transparent',
+          weight: showCadastral ? (roadDimmed ? 0.6 : (risk === 'HIGH' || risk === 'CAUTION' ? 1.0 : 0.85)) : 0,
+          dashArray: null,
+          lineJoin: 'round',
+          fillColor: risk === 'HIGH' ? '#fecdd3' : (risk === 'CAUTION' ? '#fde68a' : '#cbd5e1'),
+          fillOpacity: roadDimmed ? 0.06 : (risk === 'HIGH' ? 0.28 : (risk === 'CAUTION' ? 0.25 : 0.20))
+        };
+      }
+
+      const passFilter = matchesQuickFilter(p);
+      const baseFill = getThemeFillColor(p);
+      const hasAnySelection = selectedPnuSet.size > 0;
+
+      const isAptComplex = Boolean(p.is_apartment_complex);
+      if (isSelected) {
+        return {
+          pane: 'parcelPane',
+          color: '#1d4ed8',
+          weight: showCadastral ? (isAptComplex ? 1.85 : 1.45) : 0.8,
+          lineJoin: 'round',
+          fillColor: interactionMode === 'combine' && colorTheme === 'clean' ? '#60a5fa' : baseFill,
+          fillOpacity: passFilter ? 0.70 : 0.25
+        };
+      }
+      if (isExcl) {
+        return {
+          pane: 'parcelPane',
+          color: '#d97706',
+          weight: 1.5,
+          dashArray: '4, 3',
+          lineJoin: 'round',
+          fillColor: '#94a3b8',
+          fillOpacity: 0.24
+        };
+      }
+      return {
+        pane: 'parcelPane',
+        color: showCadastral
+          ? (basemapIdx === 1
+              ? (isAptComplex ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.72)')
+              : (basemapIdx === 0 ? (isAptComplex ? '#334155' : '#64748b') : 'rgba(255,255,255,0.48)'))
+          : 'transparent',
+        weight: showCadastral ? (isAptComplex ? 1.35 : (basemapIdx === 1 ? 1.0 : 0.9)) : 0,
+        lineJoin: 'round',
+        fillColor: baseFill,
+        fillOpacity: !passFilter ? 0.06 : (basemapIdx === 1 ? (hasAnySelection ? 0.22 : 0.36) : (hasAnySelection ? 0.36 : 0.54))
+      };
+    }
+
+    function refreshParcelStyles() {
+      if (!parcelsLayer) return;
+      parcelsLayer.eachLayer(layer => layer.setStyle(getParcelStyle(layer.feature)));
+    }
+
+    function setColorTheme(theme) {
+      colorTheme = theme;
+      ['Aging', 'Util', 'Zoning', 'None'].forEach(k => {
+        const mapKey = { Aging: 'aging', Util: 'utilization', Zoning: 'zoning', None: 'clean' }[k];
+        document.getElementById('themeBtn' + k).classList.toggle('active', theme === mapKey);
+      });
+      const leg = document.getElementById('legendContainer');
+      if (theme === 'aging') {
+        leg.innerHTML = `
+          <div class="legend-bar-7">
+            <span style="background:#3b82f6;"></span><span style="background:#60a5fa;"></span><span style="background:#bae6fd;"></span>
+            <span style="background:#fecdd3;"></span><span style="background:#fda4af;"></span><span style="background:#fb7185;"></span><span style="background:#e11d48;"></span>
+          </div>
+          <div class="legend-labels-7"><span>~5년</span><span>6~9</span><span>10~14</span><span>15~19</span><span>20~24</span><span>25~29</span><span>30년~</span></div>
+        `;
+      } else if (theme === 'utilization') {
+        leg.innerHTML = `
+          <div class="legend-bar-7" style="grid-template-columns:repeat(5,1fr);">
+            <span style="background:#10b981;"></span><span style="background:#34d399;"></span><span style="background:#fde047;"></span><span style="background:#fb923c;"></span><span style="background:#ef4444;"></span>
+          </div>
+          <div class="legend-labels-7" style="grid-template-columns:repeat(5,1fr);"><span>~45%(여유)</span><span>45~70%</span><span>70~90%</span><span>90~100%</span><span>100%초과</span></div>
+        `;
+      } else if (theme === 'zoning') {
+        leg.innerHTML = `
+          <div class="legend-bar-7" style="grid-template-columns:repeat(6,1fr);">
+            <span style="background:#fef08a;"></span><span style="background:#fde047;"></span><span style="background:#fb923c;"></span><span style="background:#c084fc;"></span><span style="background:#f472b6;"></span><span style="background:#86efac;"></span>
+          </div>
+          <div class="legend-labels-7" style="grid-template-columns:repeat(6,1fr);"><span>1종주거</span><span>2종일반</span><span>3종일반</span><span>준주거</span><span>상업</span><span>녹지</span></div>
+        `;
+      } else {
+        leg.innerHTML = `<div style="font-size:0.73rem;color:#64748b;margin-bottom:6px;">연노랑 순수 지적편집도 모드 (합필 검토 최적화)</div>`;
+      }
+      setHubEnrichStatusUI('', false);
+      refreshParcelStyles();
+    }
+
+    function setQuickFilter(mode, btnEl) {
+      quickFilter = mode;
+      document.querySelectorAll('#quickFilterChips .f-chip').forEach(b => b.classList.remove('active'));
+      if (btnEl) btnEl.classList.add('active');
+      updateFilterMatchSummary();
+      refreshParcelStyles();
+    }
+
+    function selectFilteredInViewport() {
+      stopDrawMode();
+      clearDrawTemp();
+      const matched = viewportFeatures.filter(f => !f.properties.is_road && matchesQuickFilter(f.properties)).map(f => f.properties.pnu);
+      if (!matched.length) {
+        alert('현재 화면에 선택한 조건에 부합하는 필지가 없습니다. 지도를 이동하거나 다른 조건을 선택해 주세요.');
+        return;
+      }
+      orderedSelectedPnus = matched;
+      selectedPnuSet = new Set(matched);
+      useManualPnuOverride = true;
+      const filterNames = { ALL: '전체 대지', AGED30: '30년↑ 노후필지', LOW_FAR: '용적률 130%↓ 저이용', LARGE_LOT: '대지 300㎡↑' };
+      currentZoneName = `${filterNames[quickFilter] || '필터'} 일괄선택 (${matched.length}필지)`;
+      drawBrushOutline(null);
+      runAnalysis();
+    }
+
+    // =========================================================================
+    // 5. 단일 지적 구획선(2중선 착시 방지) + 통합 구역 외곽선(Merged Boundary) + 정밀 충돌방지 라벨 렌더링!
+    // =========================================================================
+    function renderFootprints() {
+      // 필지 내부에 별도 회색 박스를 덧그리면 지적 구획선과 어긋난 2중선 착시를 유발하므로(레퍼런스 부동산플래닛과 동일하게) 단일 지적 구획선만 깨끗하게 표현합니다.
+      footprintsGroup.clearLayers();
+    }
+
+    function renderMergedZoneBoundary(mergedGeoJSON, parcelCount, totalAreaM2) {
+      zoneBoundaryGroup.clearLayers();
+      if (!mergedGeoJSON || !mergedGeoJSON.coordinates || !mergedGeoJSON.coordinates.length || parcelCount === 0) {
+        return;
+      }
+      // 1) 화이트 외곽 글로우 후광선 (배경과 구역 경계를 완벽히 분리!)
+      L.geoJSON(mergedGeoJSON, {
+        pane: 'zoneBoundaryPane',
+        interactive: false,
+        style: { color: '#ffffff', weight: 7.5, opacity: 0.92, lineJoin: 'round', lineCap: 'round' }
+      }).addTo(zoneBoundaryGroup);
+
+      // 2) 플래닛 로열블루 정비구역계 확정 실선
+      L.geoJSON(mergedGeoJSON, {
+        pane: 'zoneBoundaryPane',
+        interactive: false,
+        style: { color: '#2563eb', weight: 3.6, opacity: 1.0, lineJoin: 'round', lineCap: 'round' }
+      }).addTo(zoneBoundaryGroup);
+
+      // 3) 구역 정중앙에 확정 구역 명패 플로팅 배지 표시
+      if (mergedGeoJSON.center) {
+        const [cLon, cLat] = mergedGeoJSON.center;
+        L.marker([cLat, cLon], {
+          pane: 'labelPane',
+          interactive: false,
+          icon: L.divIcon({
+            className: '',
+            iconSize: null,
+            html: `<div class="zone-summary-banner-pin">📍 확정 구역 · ${parcelCount}필지 · ${fmtArea(totalAreaM2)}</div>`
+          })
+        }).addTo(zoneBoundaryGroup);
+      }
+    }
+
+    function renderLabelsAndBadges() {
+      labelsGroup.clearLayers();
+      const zoom = map.getZoom();
+
+      // 1) 합필 번호·면적 배지 (① 318㎡)
+      if (showCombineBadges && orderedSelectedPnus.length > 0 && orderedSelectedPnus.length <= 60 && zoom >= 16) {
+        orderedSelectedPnus.forEach((pnu, idx) => {
+          const p = knownParcelsMap.get(pnu);
+          if (!p || !p.center_4326) return;
+          L.marker([p.center_4326[1], p.center_4326[0]], {
+            pane: 'labelPane',
+            interactive: false,
+            icon: L.divIcon({
+              className: '',
+              iconSize: null,
+              html: `<div class="combine-badge" style="transform:translate(-50%,-50%);"><span class="combine-num">${idx + 1}</span><span>${fmtArea(p.land_area_m2)}</span></div>`
+            })
+          }).addTo(labelsGroup);
+        });
+        return; // 배지가 켜져 있으면 지번 텍스트와 겹치지 않도록 배지 우선 표시
+      }
+
+      // 2) 줌 16 이상에서 아파트 단지 라벨 우선 표출 + 줌 17 이상 지번·실명 건물 픽셀 충돌 방지 라벨링!
+      if (showJibunLabels && zoom >= 16) {
+        const placedBoxes = [];
+        function canPlaceAndReserve(cx, cy, halfW, halfH) {
+          const x0 = cx - halfW, y0 = cy - halfH, x1 = cx + halfW, y1 = cy + halfH;
+          for (let i = 0; i < placedBoxes.length; i++) {
+            const b = placedBoxes[i];
+            if (x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]) return false;
+          }
+          placedBoxes.push([x0, y0, x1, y1]);
+          return true;
+        }
+
+        // 확정 구역 중앙 명패 배지 및 3대 랜드마크 핀의 상단 플로팅 영역을 사전 예약 (핀 아래 필지 중앙 지번은 자연스럽게 노출!)
+        if (latestZoneData && latestZoneData.merged_zone_boundary && latestZoneData.merged_zone_boundary.center && latestZoneData.parcel_count > 0) {
+          const [bLon, bLat] = latestZoneData.merged_zone_boundary.center;
+          const bPx = map.latLngToContainerPoint([bLat, bLon]);
+          placedBoxes.push([bPx.x - 118, bPx.y - 18, bPx.x + 118, bPx.y + 18]);
+        }
+        const pinnedPnuSet = new Set();
+        LANDMARK_PINS.forEach(lm => {
+          pinnedPnuSet.add(lm.pnu);
+          const lPx = map.latLngToContainerPoint([lm.lat, lm.lon]);
+          placedBoxes.push([lPx.x - 76, lPx.y - 32, lPx.x + 76, lPx.y - 5]);
+        });
+
+        // 아파트 단지(단일 통합 필지) -> 실명 건물 -> 선택 구역 필지 -> 면적 큰 필지 순으로 우선 배치
+        const sortedFeatures = [...viewportFeatures].sort((a, b) => {
+          const pa = a.properties, pb = b.properties;
+          const sa = (pa.is_apartment_complex ? 12 : 0) + (pa.is_named_poi ? 6 : 0) + (selectedPnuSet.has(pa.pnu) ? 3 : 0) + (pa.is_road ? -1 : 0);
+          const sb = (pb.is_apartment_complex ? 12 : 0) + (pb.is_named_poi ? 6 : 0) + (selectedPnuSet.has(pb.pnu) ? 3 : 0) + (pb.is_road ? -1 : 0);
+          if (sa !== sb) return sb - sa;
+          return (pb.land_area_m2 || 0) - (pa.land_area_m2 || 0);
+        });
+
+        sortedFeatures.forEach(f => {
+          const p = f.properties;
+          if (!p.center_4326) return;
+
+          if (zoom === 16 && !p.is_apartment_complex) return;
+
+          // 도로 필지는 지분쪼개기 위험(공유인 5명 이상)이면서 선택 구역 내부(또는 줌 18+)일 때만 간결한 배지로 표시
+          if (p.is_road) {
+            if (!includeRoads) return;
+            const isRiskyRoad = (p.owner_count || 1) >= 5;
+            if (!isRiskyRoad) return;
+            if (zoom === 17 && !selectedPnuSet.has(p.pnu)) return;
+            const ptPx = map.latLngToContainerPoint([p.center_4326[1], p.center_4326[0]]);
+            if (!canPlaceAndReserve(ptPx.x, ptPx.y, 34, 11)) return;
+            const bg = p.share_split_risk === 'HIGH' ? '#be123c' : '#b45309';
+            L.marker([p.center_4326[1], p.center_4326[0]], {
+              pane: 'labelPane',
+              interactive: false,
+              icon: L.divIcon({
+                className: '',
+                iconSize: null,
+                html: `<div style="transform:translate(-50%,-50%);background:${bg};color:#fff;font-size:9px;font-weight:800;padding:1px 5px;border-radius:999px;border:1px solid #fff;white-space:nowrap;box-shadow:0 2px 5px rgba(0,0,0,0.3);pointer-events:none;">👥 도·${p.owner_count}인</div>`
+              })
+            }).addTo(labelsGroup);
+            return;
+          }
+
+          // 상단 노란 랜드마크 핀이 이미 달린 3개 필지는 핀과 중복되지 않게 간결한 지번만 아래쪽에 표기
+          const isPinnedLm = pinnedPnuSet.has(p.pnu);
+          const isApt = Boolean(p.is_apartment_complex);
+          const hasRealName = Boolean(!isPinnedLm && (isApt || p.is_named_poi) && p.bld_nm);
+          if (zoom === 17 && !isApt && !hasRealName && !isPinnedLm && (p.land_area_m2 || 0) < 145 && !selectedPnuSet.has(p.pnu)) return;
+
+          const ptPx = map.latLngToContainerPoint([p.center_4326[1], p.center_4326[0]]);
+          const rawDisp = hasRealName ? p.bld_nm.substring(0, isApt ? 11 : 8) : '';
+          const dispName = isApt && rawDisp ? `🏢 ${rawDisp}` : rawDisp;
+          const jibunStr = p.short_jibun || '';
+          const estHalfW = Math.max(jibunStr.length * 3.6, dispName.length * 5.7) + 6;
+          const estHalfH = dispName ? 13 : 8;
+          const yCenter = isPinnedLm ? ptPx.y + 6 : ptPx.y;
+          if (!canPlaceAndReserve(ptPx.x, yCenter, estHalfW, estHalfH)) return;
+
+          const bldTag = dispName ? `<span class="bld-sub">${dispName}</span>` : '';
+          L.marker([p.center_4326[1], p.center_4326[0]], {
+            pane: 'labelPane',
+            interactive: false,
+            icon: L.divIcon({
+              className: '',
+              iconSize: null,
+              html: `<div class="jibun-label" style="transform:translate(-50%,${isPinnedLm ? '-10%' : '-50%'});">${jibunStr}${bldTag}</div>`
+            })
+          }).addTo(labelsGroup);
+        });
+      }
+    }
+
+    function toggleJibunLabels() {
+      showJibunLabels = !showJibunLabels;
+      document.getElementById('pillShowJibun').classList.toggle('active', showJibunLabels);
+      renderLabelsAndBadges();
+    }
+
+    function toggleCombineBadges() {
+      showCombineBadges = !showCombineBadges;
+      document.getElementById('pillShowCombineBadges').classList.toggle('active', showCombineBadges);
+      renderLabelsAndBadges();
+    }
+
+    function toggleIncludeRoads() {
+      includeRoads = !includeRoads;
+      const pill = document.getElementById('pillIncludeRoads');
+      const dashBtn = document.getElementById('btnDashToggleRoads');
+      if (pill) {
+        pill.classList.toggle('active', includeRoads);
+        pill.textContent = includeRoads ? '🛣️ 도로필지 포함: ON' : '🛣️ 도로필지 포함: OFF';
+      }
+      if (dashBtn) {
+        dashBtn.style.background = includeRoads ? '#0284c7' : '#475569';
+        dashBtn.textContent = includeRoads ? '도로 포함 ON' : '도로 제외됨 (클릭 시 포함)';
+      }
+      loadParcelsInViewport().then(() => runAnalysis());
+    }
+
+    // =========================================================================
+    // 6. 탐색 모드 vs 합필(다중 필지 결합) 모드 전환
+    // =========================================================================
+    function setInteractionMode(mode) {
+      stopDrawMode();
+      clearDrawTemp();
+      document.getElementById('drawShapeMenu').classList.remove('open');
+      interactionMode = mode;
+      document.getElementById('btnModeExplore').classList.toggle('active', mode === 'explore');
+      document.getElementById('btnModeCombine').classList.toggle('active', mode === 'combine');
+      document.getElementById('shapeBtnCombine').classList.toggle('active', mode === 'combine');
+
+      if (mode === 'combine') {
+        showCombineBadges = true;
+        document.getElementById('pillShowCombineBadges').classList.add('active');
+        setColorTheme('clean'); // 레퍼런스 합필 모드처럼 깔끔한 지적편집도 톤 자동 전환
+      } else {
+        if (colorTheme === 'clean') setColorTheme('aging');
+      }
+      renderLabelsAndBadges();
+    }
+
+    // =========================================================================
+    // 7. 뷰포트 필지 스트리밍 & 팝업 & 개별 필지 추가/제척
+    // =========================================================================
+    let moveTimer = null;
+    map.on('moveend zoomend', () => {
+      if (moveTimer) clearTimeout(moveTimer);
+      moveTimer = setTimeout(() => loadParcelsInViewport(), 160);
+    });
+
+    function renderParcelPopupHtml(p, isLoadingDetail = false) {
+      const inZone = selectedPnuSet.has(p.pnu);
+      const eumUrl = `https://www.eum.go.kr/web/ar/lu/luLandDet.jsp?pnu=${encodeURIComponent(p.pnu)}`;
+      const srcLine = (p.data_sources && p.data_sources.length)
+        ? p.data_sources.join(' + ')
+        : '공식 연속지적도';
+      const loadingHint = isLoadingDetail
+        ? `<div style="padding:4px 8px;border-radius:6px;background:#eff6ff;color:#1d4ed8;font-size:11.3px;font-weight:700;margin-bottom:5px;">⏳ 국토부 토지특성·소유인수·건축물대장 실시간 조회 중...</div>`
+        : '';
+
+      if (p.is_road) {
+        const riskBg = p.share_split_risk === 'HIGH'
+          ? '#ffe4e6;color:#be123c;border:1px solid #fda4af'
+          : (p.share_split_risk === 'CAUTION'
+              ? '#fef3c7;color:#b45309;border:1px solid #fcd34d'
+              : (p.share_split_risk === 'UNKNOWN'
+                  ? '#f1f5f9;color:#475569;border:1px solid #cbd5e1'
+                  : '#e0f2fe;color:#0369a1;border:1px solid #7dd3fc'));
+        const ownerTxt = p.owner_count > 0 ? `등기 공유인수 <strong>${p.owner_count}명</strong>` : '공유인수 미조회';
+        return `
+          <div style="font-size:12.3px;line-height:1.52;color:#0f172a;min-width:265px;max-width:320px;">
+            <div style="font-size:13.3px;font-weight:800;border-bottom:1px solid #e2e8f0;padding-bottom:5px;margin-bottom:6px;">
+              🛣️ ${p.jibun}
+            </div>
+            ${loadingHint}
+            <div style="padding:4px 8px;border-radius:6px;font-weight:800;font-size:11.8px;margin-bottom:6px;background:${riskBg};">
+              ${p.share_split_label || '실제 도로 필지 (지목: 도)'} · ${ownerTxt}
+            </div>
+            • PNU: <code>${p.pnu}</code> (지목: <strong>도</strong>)<br/>
+            • 실측 면적: <strong>${Number(p.land_area_m2 || 0).toLocaleString()}㎡ (${p.land_area_py}평)</strong><br/>
+            • 소유 구분: <strong>${p.ownership_label || '미조회'}</strong><br/>
+            • 공유 현황: <span style="color:#334155;">${p.owner_shares_summary || '-'}</span><br/>
+            • 개별공시지가: <strong>${p.official_price_per_m2 > 0 ? Number(p.official_price_per_m2).toLocaleString() + '원/㎡ (약 ' + p.total_official_price_eok + '억)' : '미조회'}</strong><br/>
+            • 원천 출처: <span style="color:#64748b;font-size:11px;">${srcLine}</span><br/>
+            ${p.legal_advisory ? `<div style="margin-top:5px;padding:5px 7px;background:#f8fafc;border-left:3px solid #0284c7;font-size:11.3px;color:#334155;">💡 ${p.legal_advisory}</div>` : ''}
+            <div style="display:flex;gap:5px;margin-top:7px;">
+              <button
+                onclick="toggleSingleParcelInZone('${p.pnu}'); map.closePopup();"
+                style="flex:1;padding:6px;border:none;border-radius:6px;font-weight:800;cursor:pointer;background:${inZone ? '#ef4444' : '#0284c7'};color:#fff;"
+              >${inZone ? '✕ 구역에서 도로 제척' : '＋ 구역에 도로 편입'}</button>
+              <a href="${eumUrl}" target="_blank" rel="noopener" style="padding:6px 8px;border-radius:6px;background:#f1f5f9;color:#1e40af;font-weight:800;text-decoration:none;font-size:11.5px;border:1px solid #cbd5e1;">토지이음↗</a>
+            </div>
+          </div>
+        `;
+      }
+
+      const aptBadgeHtml = p.is_apartment_complex
+        ? `<div style="padding:3px 8px;border-radius:6px;background:#dbeafe;color:#1e40af;border:1px solid #93c5fd;font-weight:800;font-size:11.5px;margin-bottom:5px;">🏢 공동주택 단지 (실제 연속지적 단일 필지 · ${p.dong_count || 1}개동)</div>`
+        : '';
+      const atchBadgeHtml = p.is_attached_parcel
+        ? `<div style="padding:3px 8px;border-radius:6px;background:#f0f9ff;color:#0369a1;border:1px solid #7dd3fc;font-weight:800;font-size:11.3px;margin-bottom:5px;">🔗 다필지 부속지번 (대표지번 <strong>${p.main_parcel_jibun}</strong> 건축물대장 연계)</div>`
+        : '';
+      const ageDisp = (p.building_age !== null && p.building_age !== undefined)
+        ? `${p.use_apr_day} (<strong>${p.building_age}년차</strong>)`
+        : (p.enriched ? '건축물 없음 / 승인일 미기재' : '미조회');
+      const farDisp = p.far_calc_area_m2 > 0
+        ? `<strong>${Number(p.far_calc_area_m2).toLocaleString()}㎡</strong> (현황 <strong>${p.vl_rat}%</strong> / 상한 <strong>${p.legal_max_far}%</strong>)`
+        : (p.is_attached_parcel
+            ? `대표지번(${p.main_parcel_jibun}) 표제부에 일괄 합산`
+            : (p.enriched ? '건축물대장 연면적 없음' : '미조회 (건축HUB/NED 연동 시 표시)'));
+      const flrDisp = p.grnd_flr_cnt > 0
+        ? `${p.main_purps_cd_nm || '-'} (지상${p.grnd_flr_cnt}층/지하${p.ugrnd_flr_cnt || 0}층)`
+        : (p.main_purps_cd_nm || '미조회');
+      return `
+        <div style="font-size:12.3px;line-height:1.52;color:#0f172a;min-width:265px;max-width:320px;">
+          <div style="font-size:13.3px;font-weight:800;border-bottom:1px solid #e2e8f0;padding-bottom:4px;margin-bottom:5px;">
+            ${p.jibun} ${p.bld_nm ? `<span style="color:#2563eb;">(${p.bld_nm})</span>` : ''}
+          </div>
+          ${loadingHint}
+          ${aptBadgeHtml}
+          ${atchBadgeHtml}
+          • PNU: <code>${p.pnu}</code><br/>
+          • 지목 / 용도지역: <strong>${p.jimok_nm || '대'}</strong> · <strong>${p.zoning_name}</strong><br/>
+          • 적용 법규 위계: <strong style="color:#1d4ed8;">${p.applied_rule_layer || '-'}</strong><br/>
+          • 실측 면적(EPSG:5179): <strong>${Number(p.land_area_m2 || 0).toLocaleString()}㎡ (${p.land_area_py}평)</strong><br/>
+          • 용적률연면적: ${farDisp}<br/>
+          • 주용도 / 층수: ${flrDisp}<br/>
+          • 사용승인 / 연한: ${ageDisp}<br/>
+          • 개별공시지가: <strong>${p.official_price_per_m2 > 0 ? Number(p.official_price_per_m2).toLocaleString() + '원/㎡ (약 ' + p.total_official_price_eok + '억)' : '미조회'}</strong><br/>
+          • 원천 출처: <span style="color:#64748b;font-size:11px;">${srcLine}</span><br/>
+          <div style="display:flex;gap:5px;margin-top:7px;">
+            <button
+              onclick="toggleSingleParcelInZone('${p.pnu}'); map.closePopup();"
+              style="flex:1;padding:6px;border:none;border-radius:6px;font-weight:800;cursor:pointer;background:${inZone ? '#ef4444' : '#2563eb'};color:#fff;"
+            >${inZone ? '✕ 사업구역 제척' : '＋ 사업구역 합필 추가'}</button>
+            <a href="${eumUrl}" target="_blank" rel="noopener" style="padding:6px 8px;border-radius:6px;background:#f1f5f9;color:#1e40af;font-weight:800;text-decoration:none;font-size:11.5px;border:1px solid #cbd5e1;">토지이음↗</a>
+          </div>
+        </div>
+      `;
+    }
+
+    async function loadParcelsInViewport() {
+      if (map.getZoom() < 15) {
+        footprintsGroup.clearLayers();
+        labelsGroup.clearLayers();
+        return;
+      }
+      const b = map.getBounds();
+      const pad = 0.0006;
+      const bboxStr = [
+        (b.getWest() - pad).toFixed(6),
+        (b.getSouth() - pad).toFixed(6),
+        (b.getEast() + pad).toFixed(6),
+        (b.getNorth() + pad).toFixed(6)
+      ].join(',');
+
+      try {
+        const res = await fetch(`/api/v1/analyze/parcels?bbox=${bboxStr}&include_roads=${includeRoads}`);
+        if (!res.ok) return;
+        const geojson = await res.json();
+        if (geojson.meta) updateDataSourceUI(geojson.meta);
+        viewportFeatures = geojson.features || [];
+        viewportFeatures.forEach(f => knownParcelsMap.set(f.properties.pnu, f.properties));
+
+        if (parcelsLayer) map.removeLayer(parcelsLayer);
+        parcelLayerByPnu.clear();
+        parcelsLayer = L.geoJSON(geojson, {
+          pane: 'parcelPane',
+          style: (feature) => getParcelStyle(feature),
+          onEachFeature: (feature, layer) => {
+            const p = feature.properties;
+            parcelLayerByPnu.set(p.pnu, layer);
+
+            layer.on('mouseover', () => {
+              if (drawMode) return;
+              layer.setStyle({ weight: 2.5, color: p.is_road ? '#0284c7' : '#0f172a' });
+            });
+            layer.on('mouseout', () => {
+              if (drawMode) return;
+              layer.setStyle(getParcelStyle(feature));
+            });
+
+            layer.on('click', async (e) => {
+              if (drawMode) return;
+              if (interactionMode === 'combine') {
+                L.DomEvent.stopPropagation(e);
+                toggleSingleParcelInZone(p.pnu);
+                return;
+              }
+              const curProps = knownParcelsMap.get(p.pnu) || p;
+              if (!curProps.detail_enriched && (datasourceStatus.vworld_configured || datasourceStatus.public_data_configured)) {
+                layer.setPopupContent(renderParcelPopupHtml(curProps, true));
+                try {
+                  const r = await fetch(`/api/v1/analyze/parcel/${encodeURIComponent(p.pnu)}`);
+                  if (r.ok) {
+                    const jd = await r.json();
+                    if (jd.properties) {
+                      feature.properties = jd.properties;
+                      knownParcelsMap.set(p.pnu, jd.properties);
+                      layer.setStyle(getParcelStyle(feature));
+                      layer.setPopupContent(renderParcelPopupHtml(jd.properties, false));
+                      renderLabelsAndBadges();
+                    }
+                  }
+                } catch (_err) {}
+              }
+            });
+
+            layer.bindPopup(() => renderParcelPopupHtml(knownParcelsMap.get(p.pnu) || p, false));
+          }
+        }).addTo(map);
+
+        renderFootprints();
+        renderLabelsAndBadges();
+        updateFilterMatchSummary();
+        autoEnrichViewportFromHub();
+        if (pendingOpenPopupPnu && parcelLayerByPnu.has(pendingOpenPopupPnu)) {
+          const targetLyr = parcelLayerByPnu.get(pendingOpenPopupPnu);
+          pendingOpenPopupPnu = null;
+          setTimeout(() => targetLyr.openPopup(), 60);
+        }
+      } catch (_e) {}
+    }
+
+    let hubEnrichSeq = 0;
+    const HUB_SKIP_JIMOK = new Set(['임', '전', '답', '천', '구', '제', '도', '공']);
+
+    function setHubEnrichStatusUI(text, isBusy = false) {
+      const el = document.getElementById('hubAutoEnrichStatus');
+      if (!el) return;
+      if (isBusy) {
+        el.style.display = 'flex';
+        el.style.color = '#2563eb';
+        el.innerHTML = `<span>🔄 ${text}</span>`;
+      } else if (colorTheme === 'aging') {
+        el.style.display = 'flex';
+        el.style.color = '#64748b';
+        el.innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#fef3c7;border:1px solid #cbd5e1;flex-shrink:0;"></span><span>${text || '연노랑: 건축물대장 미등재 · 부속필지 · 나대지'}</span>`;
+      } else {
+        el.style.display = 'none';
+      }
+    }
+
+    async function autoEnrichViewportFromHub() {
+      if (!datasourceStatus.public_data_configured || !viewportFeatures.length) {
+        setHubEnrichStatusUI('', false);
+        return;
+      }
+      const mySeq = ++hubEnrichSeq;
+      const center = map.getCenter();
+
+      // 화면 중앙에서 가까운 순으로 노후도 미조회(연노랑) 필지 정렬
+      const candidates = viewportFeatures
+        .filter(f => {
+          const p = f.properties;
+          return !p.is_road && !p.hub_checked && (p.building_age === null || p.building_age === undefined) && !HUB_SKIP_JIMOK.has(p.jimok_nm);
+        })
+        .sort((a, b) => {
+          const ca = a.properties.center_4326 || [0, 0];
+          const cb = b.properties.center_4326 || [0, 0];
+          const da = (ca[0] - center.lng) ** 2 + (ca[1] - center.lat) ** 2;
+          const db = (cb[0] - center.lng) ** 2 + (cb[1] - center.lat) ** 2;
+          return da - db;
+        })
+        .map(f => f.properties.pnu);
+
+      if (!candidates.length) {
+        setHubEnrichStatusUI('건축HUB 보강 반영됨 · 연노랑은 미등재/부속/나대지', false);
+        return;
+      }
+
+      let totalRecovered = 0;
+      let loops = 0;
+      let pendingPnus = candidates;
+
+      while (pendingPnus.length > 0 && loops < 10) {
+        if (mySeq !== hubEnrichSeq) return;
+        loops++;
+        setHubEnrichStatusUI(`국토부 건축HUB 노후도 자동 보강 중...`, true);
+        try {
+          const r = await fetch('/api/v1/analyze/enrich-hub-viewport', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ pnus: pendingPnus, max_buns: 6 })
+          });
+          if (mySeq !== hubEnrichSeq) return;
+          if (!r.ok) break;
+          const jd = await r.json();
+          if (!jd.ok) break;
+
+          const checkedSet = new Set(jd.checked_pnus || []);
+          const updMap = new Map();
+          (jd.updated_properties || []).forEach(props => updMap.set(props.pnu, props));
+
+          let changedVisual = false;
+          viewportFeatures.forEach(f => {
+            const pnu = f.properties.pnu;
+            if (updMap.has(pnu)) {
+              const prevAge = f.properties.building_age;
+              const newProps = updMap.get(pnu);
+              f.properties = newProps;
+              knownParcelsMap.set(pnu, newProps);
+              const lyr = parcelLayerByPnu.get(pnu);
+              if (lyr) {
+                lyr.feature = f;
+                lyr.setStyle(getParcelStyle(f));
+              }
+              if ((prevAge === null || prevAge === undefined) && newProps.building_age !== null && newProps.building_age !== undefined) {
+                totalRecovered++;
+              }
+              changedVisual = true;
+            } else if (checkedSet.has(pnu)) {
+              f.properties.hub_checked = true;
+              const kp = knownParcelsMap.get(pnu);
+              if (kp) kp.hub_checked = true;
+            }
+          });
+
+          if (changedVisual) {
+            updateFilterMatchSummary();
+            renderLabelsAndBadges();
+          }
+
+          pendingPnus = pendingPnus.filter(pnu => !checkedSet.has(pnu));
+          if ((jd.remaining_buns || 0) <= 0 || !pendingPnus.length) break;
+          if (jd.rate_limited) {
+            await new Promise(res => setTimeout(res, 3500));
+          } else {
+            await new Promise(res => setTimeout(res, 150));
+          }
+        } catch (_err) {
+          break;
+        }
+      }
+
+      if (mySeq === hubEnrichSeq) {
+        const msg = totalRecovered > 0
+          ? `건축HUB ${totalRecovered}필지 자동 보강 완료 · 연노랑은 미등재/부속/나대지`
+          : '건축HUB 보강 반영됨 · 연노랑은 미등재/부속/나대지';
+        setHubEnrichStatusUI(msg, false);
+      }
+    }
+
+    function toggleSingleParcelInZone(pnu) {
+      useManualPnuOverride = true;
+      if (selectedPnuSet.has(pnu)) {
+        selectedPnuSet.delete(pnu);
+        orderedSelectedPnus = orderedSelectedPnus.filter(x => x !== pnu);
+      } else {
+        selectedPnuSet.add(pnu);
+        orderedSelectedPnus.push(pnu);
+      }
+      drawBrushOutline(null);
+      runAnalysis();
+    }
+
+    function focusParcelOnMap(pnu, openPopupNow = false) {
+      const p = knownParcelsMap.get(pnu);
+      if (p && p.center_4326) {
+        if (openPopupNow) pendingOpenPopupPnu = pnu;
+        const alreadyClose = map.getZoom() >= 18 && map.distance(map.getCenter(), [p.center_4326[1], p.center_4326[0]]) < 15;
+        map.setView([p.center_4326[1], p.center_4326[0]], 18);
+        if (openPopupNow && alreadyClose && parcelLayerByPnu.has(pnu)) {
+          pendingOpenPopupPnu = null;
+          parcelLayerByPnu.get(pnu).openPopup();
+        }
+      }
+    }
+
+    function revertToBaselineZone() {
+      if (!baselineZoneSnapshot) return;
+      useManualPnuOverride = baselineZoneSnapshot.useManual;
+      currentPolygonGeoJSON = baselineZoneSnapshot.polygon;
+      orderedSelectedPnus = [...baselineZoneSnapshot.pnus];
+      selectedPnuSet = new Set(orderedSelectedPnus);
+      if (includeRoads !== baselineZoneSnapshot.includeRoads) {
+        includeRoads = baselineZoneSnapshot.includeRoads;
+        const pill = document.getElementById('pillIncludeRoads');
+        const dashBtn = document.getElementById('btnDashToggleRoads');
+        if (pill) {
+          pill.classList.toggle('active', includeRoads);
+          pill.textContent = includeRoads ? '🛣️ 도로필지 포함: ON' : '🛣️ 도로필지 포함: OFF';
+        }
+        if (dashBtn) {
+          dashBtn.style.background = includeRoads ? '#0284c7' : '#475569';
+          dashBtn.textContent = includeRoads ? '도로 포함 ON' : '도로 제외됨 (클릭 시 포함)';
+        }
+      }
+      drawBrushOutline(useManualPnuOverride ? null : currentPolygonGeoJSON);
+      captureBaselineNext = true;
+      loadParcelsInViewport().then(() => runAnalysis());
+    }
+
+    // =========================================================================
+    // 8. 4종 정밀 영역 그리기 (다각형 · 사각형 · 원형 반경 · 필지 합필) + 실시간 측정 툴팁
+    // =========================================================================
+    function toggleDrawMenu() {
+      document.getElementById('savedZonesDrawer').classList.remove('open');
+      document.getElementById('drawShapeMenu').classList.toggle('open');
+    }
+
+    function clearDrawTemp() {
+      drawPoints = [];
+      drawVertexMarkers.forEach(m => map.removeLayer(m));
+      drawVertexMarkers = [];
+      if (drawSketchLayer) { map.removeLayer(drawSketchLayer); drawSketchLayer = null; }
+      if (drawTooltipMarker) { map.removeLayer(drawTooltipMarker); drawTooltipMarker = null; }
+      previewExcludedSet.clear();
+    }
+
+    function stopDrawMode() {
+      drawMode = null;
+      document.getElementById('map').classList.remove('drawing-cursor');
+      ['shapeBtnPoly', 'shapeBtnBox', 'shapeBtnCircle'].forEach(id =>
+        document.getElementById(id).classList.remove('active')
+      );
+      document.getElementById('btnFinishPolygon').style.display = 'none';
+    }
+
+    function startDrawShape(shapeType) {
+      interactionMode = 'explore';
+      document.getElementById('btnModeExplore').classList.add('active');
+      document.getElementById('btnModeCombine').classList.remove('active');
+      document.getElementById('drawShapeMenu').classList.remove('open');
+      clearDrawTemp();
+      stopDrawMode();
+
+      drawMode = shapeType;
+      document.getElementById('map').classList.add('drawing-cursor');
+      if (shapeType === 'polygon') {
+        document.getElementById('shapeBtnPoly').classList.add('active');
+        document.getElementById('btnFinishPolygon').style.display = 'inline-flex';
+      } else if (shapeType === 'box') {
+        document.getElementById('shapeBtnBox').classList.add('active');
+      } else if (shapeType === 'circle') {
+        document.getElementById('shapeBtnCircle').classList.add('active');
+      }
+    }
+
+    function drawBrushOutline(polyGeoJSON) {
+      if (committedBrushLayer) { map.removeLayer(committedBrushLayer); committedBrushLayer = null; }
+      if (!polyGeoJSON) return;
+      committedBrushLayer = L.geoJSON(polyGeoJSON, {
+        interactive: false,
+        style: { color: '#64748b', weight: 1.4, fillOpacity: 0.0, dashArray: '5, 5' }
+      }).addTo(map);
+    }
+
+    function updateRealtimeSketch(ringLonLat, cursorLatLng, extraLabelHtml) {
+      if (ringLonLat.length < 4) return;
+      const latlngs = ringLonLat.slice(0, -1).map(([lon, lat]) => [lat, lon]);
+      if (drawSketchLayer) map.removeLayer(drawSketchLayer);
+      drawSketchLayer = L.polygon(latlngs, {
+        color: '#2563eb',
+        weight: 2.2,
+        dashArray: '6, 4',
+        fillColor: '#3b82f6',
+        fillOpacity: 0.14,
+        interactive: false
+      }).addTo(map);
+
+      const plainRing = ringLonLat.slice(0, -1);
+      const sketchArea = polyArea5179(plainRing.map(([lon, lat]) => wgs84To5179(lon, lat)));
+      const nextSel = new Set();
+      const nextExcl = new Set();
+      for (const f of viewportFeatures) {
+        const r = getOverlapRatioClient(plainRing, f);
+        if (r >= 0.50) nextSel.add(f.properties.pnu);
+        else if (r > 0.005) nextExcl.add(f.properties.pnu);
+      }
+      selectedPnuSet = nextSel;
+      orderedSelectedPnus = Array.from(nextSel);
+      previewExcludedSet = nextExcl;
+      refreshParcelStyles();
+
+      if (drawTooltipMarker) map.removeLayer(drawTooltipMarker);
+      drawTooltipMarker = L.marker(cursorLatLng, {
+        pane: 'labelPane',
+        interactive: false,
+        icon: L.divIcon({
+          className: '',
+          iconSize: null,
+          html: `
+            <div class="draw-measure-tooltip" style="transform:translate(14px,-20px);">
+              ${extraLabelHtml}
+              • 스케치 면적: <strong>${fmtArea(sketchArea)}</strong><br/>
+              • ≥50% 편입: <strong style="color:#34d399;">${nextSel.size}필지</strong> / &lt;50% 제외: <span style="color:#fbbf24;">${nextExcl.size}필지</span>
+            </div>
+          `
+        })
+      }).addTo(map);
+    }
+
+    map.on('click', (e) => {
+      if (!drawMode) return;
+      const pt = [e.latlng.lat, e.latlng.lng];
+
+      if (drawMode === 'polygon') {
+        drawPoints.push(pt);
+        const mk = L.circleMarker(pt, { radius: 5, color: '#fff', weight: 2, fillColor: '#2563eb', fillOpacity: 1 }).addTo(map);
+        drawVertexMarkers.push(mk);
+      } else if (drawMode === 'box') {
+        if (drawPoints.length === 0) {
+          drawPoints.push(pt);
+          drawVertexMarkers.push(L.circleMarker(pt, { radius: 5, color: '#2563eb', fillOpacity: 1 }).addTo(map));
+        } else {
+          const p1 = drawPoints[0], p2 = pt;
+          const ring = [
+            [p1[1], p1[0]], [p2[1], p1[0]], [p2[1], p2[0]], [p1[1], p2[0]], [p1[1], p1[0]]
+          ];
+          commitPolygonGeoJSON({ type: 'Polygon', coordinates: [ring] }, '사각형 지정 구역');
+        }
+      } else if (drawMode === 'circle') {
+        if (drawPoints.length === 0) {
+          drawPoints.push(pt);
+          drawVertexMarkers.push(L.circleMarker(pt, { radius: 5, color: '#2563eb', fillOpacity: 1 }).addTo(map));
+        } else {
+          const c = drawPoints[0];
+          const rad = Math.max(15, map.distance(c, pt));
+          const ring = makeCirclePolygonLonLat(c[0], c[1], rad, 56);
+          commitPolygonGeoJSON({ type: 'Polygon', coordinates: [ring] }, `반경 ${Math.round(rad)}m 원형 구역`);
+        }
+      }
+    });
+
+    map.on('mousemove', (e) => {
+      if (!drawMode || drawPoints.length === 0) return;
+      const cur = [e.latlng.lat, e.latlng.lng];
+
+      if (drawMode === 'polygon' && drawPoints.length >= 2) {
+        const tempPts = [...drawPoints, cur];
+        const ring = tempPts.map(p => [p[1], p[0]]);
+        ring.push([...ring[0]]);
+        const segDist = Math.round(map.distance(drawPoints[drawPoints.length - 1], cur));
+        updateRealtimeSketch(ring, cur, `<strong>⬠ 다각형 제도</strong> (변 길이 ${segDist}m · 더블클릭 확정)<br/>`);
+      } else if (drawMode === 'box' && drawPoints.length === 1) {
+        const p1 = drawPoints[0];
+        const w = Math.round(map.distance([p1[0], p1[1]], [p1[0], cur[1]]));
+        const h = Math.round(map.distance([p1[0], p1[1]], [cur[0], p1[1]]));
+        const ring = [[p1[1], p1[0]], [cur[1], p1[0]], [cur[1], cur[0]], [p1[1], cur[0]], [p1[1], p1[0]]];
+        updateRealtimeSketch(ring, cur, `<strong>▭ 사각형 선택</strong> (${w}m × ${h}m)<br/>`);
+      } else if (drawMode === 'circle' && drawPoints.length === 1) {
+        const c = drawPoints[0];
+        const rad = Math.max(10, map.distance(c, cur));
+        const ring = makeCirclePolygonLonLat(c[0], c[1], rad, 48);
+        updateRealtimeSketch(ring, cur, `<strong>◯ 원형 반경 선택</strong> (반경 ${Math.round(rad)}m)<br/>`);
+      }
+    });
+
+    map.on('dblclick', () => {
+      if (drawMode === 'polygon' && drawPoints.length >= 3) finishDrawing();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && drawMode === 'polygon' && drawPoints.length >= 3) {
+        finishDrawing();
+      } else if (e.key === 'Backspace' && drawMode === 'polygon' && drawPoints.length > 0) {
+        drawPoints.pop();
+        const mk = drawVertexMarkers.pop();
+        if (mk) map.removeLayer(mk);
+      } else if (e.key === 'Escape' && drawMode) {
+        stopDrawMode();
+        clearDrawTemp();
+        runAnalysis();
+      }
+    });
+
+    function finishDrawing() {
+      if (drawPoints.length < 3) {
+        alert('최소 3개 이상의 지점을 클릭해 다각형을 만들어 주세요.');
+        return;
+      }
+      const ring = drawPoints.map(ll => [Number(ll[1].toFixed(7)), Number(ll[0].toFixed(7))]);
+      ring.push([...ring[0]]);
+      commitPolygonGeoJSON({ type: 'Polygon', coordinates: [ring] }, '다각형 지정 구역');
+    }
+
+    function commitPolygonGeoJSON(polyGeoJSON, labelName) {
+      currentPolygonGeoJSON = polyGeoJSON;
+      currentZoneName = labelName;
+      useManualPnuOverride = false;
+      captureBaselineNext = true;
+      stopDrawMode();
+      clearDrawTemp();
+      drawBrushOutline(currentPolygonGeoJSON);
+      runAnalysis();
+    }
+
+    // =========================================================================
+    // 9. 저장된 그린 영역 목록 (다중 후보 구역 저장·불러오기·삭제)
+    // =========================================================================
+    function toggleSavedZonesDrawer() {
+      document.getElementById('drawShapeMenu').classList.remove('open');
+      const dr = document.getElementById('savedZonesDrawer');
+      dr.classList.toggle('open');
+      if (dr.classList.contains('open')) renderSavedZonesList();
+    }
+
+    function saveCurrentZonePrompt() {
+      if (selectedPnuSet.size === 0) {
+        alert('먼저 지도에서 구역을 그리거나 필지를 선택해 주세요.');
+        return;
+      }
+      const defaultNm = `${currentZoneName} (${selectedPnuSet.size}필지)`;
+      const nm = prompt('저장할 구역 이름을 입력하세요:', defaultNm);
+      if (!nm) return;
+      const c = map.getCenter();
+      const summaryMeta = latestZoneData && latestZoneData.parcel_count > 0
+        ? `${latestZoneData.parcel_count}필지 · ${fmtArea(latestZoneData.total_parcel_area_m2)} · 용적률 ${latestZoneData.weighted_legal_far_pct}% · Gap +${fmtArea(latestZoneData.capacity_gap_m2)} · 노후도 ${latestZoneData.aging.aged_building_count_ratio_pct}%`
+        : `${selectedPnuSet.size}필지`;
+      savedZones.unshift({
+        id: 'z_' + Date.now(),
+        name: nm,
+        summary: summaryMeta,
+        center: [c.lat, c.lng],
+        polygon: useManualPnuOverride ? null : currentPolygonGeoJSON,
+        pnuList: useManualPnuOverride ? Array.from(selectedPnuSet) : null
+      });
+      document.getElementById('savedZoneCount').textContent = savedZones.length;
+      renderSavedZonesList();
+      document.getElementById('savedZonesDrawer').classList.add('open');
+    }
+
+    function loadSavedZone(id) {
+      const z = savedZones.find(x => x.id === id);
+      if (!z) return;
+      stopDrawMode();
+      clearDrawTemp();
+      currentZoneName = z.name;
+      map.setView(z.center, 17);
+      if (z.pnuList) {
+        useManualPnuOverride = true;
+        orderedSelectedPnus = [...z.pnuList];
+        selectedPnuSet = new Set(z.pnuList);
+        currentPolygonGeoJSON = null;
+        drawBrushOutline(null);
+      } else {
+        useManualPnuOverride = false;
+        currentPolygonGeoJSON = z.polygon;
+        drawBrushOutline(currentPolygonGeoJSON);
+      }
+      document.getElementById('savedZonesDrawer').classList.remove('open');
+      loadParcelsInViewport().then(() => runAnalysis());
+    }
+
+    function deleteSavedZone(id) {
+      savedZones = savedZones.filter(x => x.id !== id);
+      document.getElementById('savedZoneCount').textContent = savedZones.length;
+      renderSavedZonesList();
+    }
+
+    function renderSavedZonesList() {
+      const box = document.getElementById('savedZonesList');
+      box.innerHTML = savedZones.map(z => `
+        <div style="display:flex;justify-content:space-between;align-items:center;background:#f8fafc;border:1px solid #e2e8f0;padding:8px 10px;border-radius:8px;gap:8px;">
+          <div style="cursor:pointer;flex:1;" onclick="loadSavedZone('${z.id}')">
+            <strong style="color:#1d4ed8;">📍 ${z.name}</strong>
+            ${z.summary ? `<div style="font-size:0.72rem;color:#475569;margin-top:2px;">${z.summary}</div>` : ''}
+          </div>
+          <div style="display:flex;gap:5px;flex-shrink:0;">
+            <button onclick="loadSavedZone('${z.id}')" style="background:#2563eb;color:#fff;border:none;padding:4px 8px;border-radius:5px;font-size:0.73rem;cursor:pointer;">불러오기</button>
+            <button onclick="deleteSavedZone('${z.id}')" style="background:#fee2e2;color:#dc2626;border:none;padding:4px 7px;border-radius:5px;font-size:0.73rem;cursor:pointer;">삭제</button>
+          </div>
+        </div>
+      `).join('') || '<div style="color:#64748b;">저장된 영역이 없습니다. 상단 [💾 현재 구역 저장]을 눌러 추가하세요.</div>';
+    }
+
+    // =========================================================================
+    // 10. 위치 검색 & 기본 구역 선택 & 사업성 분석 실행
+    // =========================================================================
+    async function searchLocation() {
+      const q = document.getElementById('addressSearchInput').value.trim();
+      if (!q) return;
+      const res = await fetch(`/api/v1/geocode?q=${encodeURIComponent(q)}`);
+      const data = await res.json();
+      if (data.found) {
+        map.setView([data.lat, data.lon], 17);
+      } else {
+        alert(data.detail || '위치를 찾을 수 없습니다.');
+      }
+    }
+
+    function quickJumpTo(val) {
+      if (!val) return;
+      const [latStr, lonStr] = val.split(',');
+      map.setView([parseFloat(latStr), parseFloat(lonStr)], 17);
+      document.getElementById('quickJumpSelect').value = '';
+    }
+
+    function clearZoneSelection() {
+      document.getElementById('drawShapeMenu').classList.remove('open');
+      stopDrawMode();
+      clearDrawTemp();
+      currentPolygonGeoJSON = null;
+      useManualPnuOverride = true;
+      orderedSelectedPnus = [];
+      selectedPnuSet.clear();
+      drawBrushOutline(null);
+      zoneBoundaryGroup.clearLayers();
+      refreshParcelStyles();
+      renderLabelsAndBadges();
+      runAnalysis();
+    }
+
+    function inferAreaLabel(selProps) {
+      if (!selProps.length) return '선택된 구역 없음';
+      const dongCounts = {};
+      selProps.forEach(p => {
+        const dong = (p.jibun || '').split(' ')[0] || '선택구역';
+        dongCounts[dong] = (dongCounts[dong] || 0) + 1;
+      });
+      const topDong = Object.entries(dongCounts).sort((a, b) => b[1] - a[1])[0][0];
+      return `${topDong} 일대 확정 구역 (${selProps.length}필지)`;
+    }
+
+    async function runAnalysis() {
+      const agingYears = parseInt(document.getElementById('agingYears').value, 10);
+      const reqBody = {
+        zone_name: currentZoneName,
+        sido_cd: '11',
+        min_overlap_ratio: 0.50,
+        aging_threshold_years: agingYears,
+        include_roads: includeRoads,
+        geometry: useManualPnuOverride ? null : currentPolygonGeoJSON,
+        selected_pnu_list: useManualPnuOverride ? orderedSelectedPnus : null
+      };
+
+      const res = await fetch('/api/v1/analyze/zone', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(reqBody)
+      });
+      const data = await res.json();
+      latestZoneData = data;
+
+      if (data.selected_parcels_refreshed && data.selected_parcels_refreshed.length) {
+        data.selected_parcels_refreshed.forEach(rp => {
+          knownParcelsMap.set(rp.pnu, rp);
+          const lyr = parcelLayerByPnu.get(rp.pnu);
+          if (lyr && lyr.feature) {
+            lyr.feature.properties = rp;
+          }
+        });
+      }
+
+      if (!useManualPnuOverride) {
+        orderedSelectedPnus = data.selected_pnu_list || [];
+      }
+      selectedPnuSet = new Set(orderedSelectedPnus);
+      previewExcludedSet = new Set((data.excluded_under_50pct || []).map(x => x.pnu));
+
+      if (captureBaselineNext && data.parcel_count > 0) {
+        baselineZoneSnapshot = {
+          useManual: useManualPnuOverride,
+          polygon: currentPolygonGeoJSON,
+          pnus: [...orderedSelectedPnus],
+          includeRoads: includeRoads,
+          metrics: {
+            parcel_count: data.parcel_count,
+            total_parcel_area_m2: data.total_parcel_area_m2,
+            weighted_legal_far_pct: data.weighted_legal_far_pct,
+            capacity_gap_m2: data.capacity_gap_m2,
+            aging_pct: data.aging.aged_building_count_ratio_pct
+          }
+        };
+        captureBaselineNext = false;
+      }
+
+      refreshParcelStyles();
+      renderMergedZoneBoundary(data.merged_zone_boundary, data.parcel_count, data.total_parcel_area_m2);
+      renderLabelsAndBadges();
+      renderDashboardMetrics(data);
+
+      if (currentTab === 'report') renderReportView();
+    }
+
+    function renderDashboardMetrics(data) {
+      const agingYears = data.aging.threshold_years;
+      const exclCnt = (data.excluded_under_50pct || []).length;
+      if (data.data_reference_date) {
+        document.getElementById('dataRefDateText').textContent = data.data_reference_date;
+      }
+
+      const selProps = [];
+      orderedSelectedPnus.forEach(pnu => {
+        if (knownParcelsMap.has(pnu)) selProps.push(knownParcelsMap.get(pnu));
+      });
+      const areaTitle = inferAreaLabel(selProps);
+      const ra = data.road_analysis || {
+        include_roads: includeRoads, road_parcel_count: 0, road_area_m2: 0, road_area_ratio_pct: 0,
+        public_road_count: 0, public_road_area_m2: 0, private_road_count: 0, private_road_area_m2: 0,
+        total_road_owners_count: 0, effective_consent_rep_count: 0,
+        share_split_caution_count: 0, share_split_high_risk_count: 0, road_parcels_detail: []
+      };
+      const lotCnt = data.building_lot_count ?? (data.parcel_count - ra.road_parcel_count);
+      const lotArea = data.building_lot_area_m2 ?? data.total_parcel_area_m2;
+
+      document.getElementById('zoneHeaderTitle').textContent = `📍 ${areaTitle}`;
+      document.getElementById('selectionModeBadge').textContent =
+        data.selection_mode === 'manual_parcel_override'
+          ? '합필/개별 필지 조정 모드'
+          : `포인터 ≥ ${data.min_overlap_pct}% 자동 선별`;
+
+      document.getElementById('selectionSummaryLine').innerHTML = data.parcel_count > 0
+        ? `통합 구역계(━) 내부 총 <strong>${data.parcel_count}필지</strong> [대지 <strong>${lotCnt}필지(${fmtArea(lotArea)})</strong> + 도로 <strong style="color:#38bdf8;">${ra.road_parcel_count}필지(${fmtArea(ra.road_area_m2)})</strong>] · 50% 미만 제외 <strong style="color:#fbbf24;">${exclCnt}필지</strong>`
+        : '하단 <strong>[✏️ 영역 그리기]</strong> 또는 우측 상단 <strong>[🧩 합필]</strong> 모드로 분석할 구역을 지정해 주세요.';
+
+      // [피드백 1 반영] 필지 편입·제척 또는 도로 포함/제외 전환 시 전·후 비교(Delta) 및 원상복구 버튼 표시
+      const deltaBox = document.getElementById('boundaryDeltaBox');
+      if (
+        baselineZoneSnapshot &&
+        data.parcel_count > 0 &&
+        (data.parcel_count !== baselineZoneSnapshot.metrics.parcel_count ||
+         Math.abs(data.total_parcel_area_m2 - baselineZoneSnapshot.metrics.total_parcel_area_m2) > 0.5)
+      ) {
+        const bm = baselineZoneSnapshot.metrics;
+        const dCnt = data.parcel_count - bm.parcel_count;
+        const dArea = data.total_parcel_area_m2 - bm.total_parcel_area_m2;
+        const dFar = data.weighted_legal_far_pct - bm.weighted_legal_far_pct;
+        const dGap = data.capacity_gap_m2 - bm.capacity_gap_m2;
+        const dAge = data.aging.aged_building_count_ratio_pct - bm.aging_pct;
+        const sgn = v => (v >= 0 ? '+' : '');
+        deltaBox.style.display = 'block';
+        deltaBox.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
+            <strong style="color:#38bdf8;">🔄 구역 경계 조정 전·후 비교 (초기 기준 대비 변동)</strong>
+            <button onclick="revertToBaselineZone()" style="background:#334155;color:#f8fafc;border:1px solid #64748b;padding:2px 8px;border-radius:5px;font-size:0.71rem;font-weight:700;cursor:pointer;">↩ 원래 구역으로 되돌리기</button>
+          </div>
+          • 필지수: ${bm.parcel_count} → <strong>${data.parcel_count}필지 (${sgn(dCnt)}${dCnt})</strong> · 면적: <strong>${sgn(dArea)}${fmtArea(dArea)}</strong><br/>
+          • 유효용적률: <strong>${sgn(dFar)}${dFar.toFixed(2)}%p</strong> · 가용연면적(Gap): <strong style="color:${dGap >= 0 ? '#34d399' : '#f87171'};">${sgn(dGap)}${fmtArea(dGap)}</strong> · 노후도: <strong style="color:#fbbf24;">${bm.aging_pct.toFixed(1)}% → ${data.aging.aged_building_count_ratio_pct.toFixed(1)}% (${sgn(dAge)}${dAge.toFixed(1)}%p)</strong>
+        `;
+      } else {
+        deltaBox.style.display = 'none';
+      }
+
+      const pillsBox = document.getElementById('excludedPillsBox');
+      pillsBox.innerHTML = exclCnt > 0
+        ? data.excluded_under_50pct.slice(0, 5).map(ex =>
+            `<span class="excl-pill">✕ ${ex.jibun} (${ex.overlap_pct}% 미달 제외)</span>`
+          ).join('') + (exclCnt > 5 ? `<span class="excl-pill">외 ${exclCnt - 5}필지</span>` : '')
+        : '';
+
+      document.getElementById('kpiWeightedFar').textContent = `${data.weighted_legal_far_pct.toFixed(2)}%`;
+      document.getElementById('kpiWeightedBcr').textContent =
+        `현황 달성: ${data.current_achieved_far_pct.toFixed(2)}% (건폐율 상한 ${data.weighted_legal_bcr_pct.toFixed(1)}%)`;
+
+      const gapSign = data.capacity_gap_m2 >= 0 ? '+' : '';
+      document.getElementById('kpiCapacityGap').textContent = `${gapSign}${fmtArea(data.capacity_gap_m2)}`;
+      document.getElementById('kpiMaxLegalArea').textContent = `유효 상한: ${fmtArea(data.max_legal_far_area_m2)} (참고 추정치)`;
+
+      document.getElementById('kpiArea').textContent = fmtArea(data.total_parcel_area_m2);
+      document.getElementById('kpiParcels').textContent =
+        `대지 ${lotCnt} + 도로 ${ra.road_parcel_count}필지 · 공시지가 약 ${(data.total_official_price_eok || 0).toLocaleString()}억`;
+
+      document.getElementById('kpiAging').textContent = `${data.aging.aged_building_count_ratio_pct.toFixed(1)}%`;
+      document.getElementById('kpiAgingSub').textContent =
+        `${agingYears}년↑ ${data.aging.aged_building_count}/${data.aging.total_building_count}동 (연면적 ${data.aging.aged_building_floor_area_ratio_pct.toFixed(1)}%)`;
+
+      // [피드백 2 반영] 적용 법규 위계(1순위 지구단위계획 vs 2순위 조례) 명시 테이블
+      const lh = data.legal_hierarchy_summary || { district_plan_parcel_count: 0, ordinance_only_parcel_count: 0 };
+      document.getElementById('legalHierarchyNote').innerHTML = data.parcel_count > 0
+        ? `⚖️ <strong>법규 적용 위계</strong>: 1순위 <strong style="color:#c084fc;">지구단위계획 우선 적용 ${lh.district_plan_parcel_count}필지</strong> + 2순위 <strong style="color:#38bdf8;">서울시 도시계획조례 적용 ${lh.ordinance_only_parcel_count}필지</strong> 면적 가중평균`
+        : '';
+
+      document.getElementById('zoningTableBody').innerHTML = (data.zoning_breakdown || []).map(z => {
+        const isTier1 = (z.applied_rule_layer || '').startsWith('1순위');
+        const tierBadge = isTier1
+          ? `<span style="background:rgba(192,132,252,0.2);color:#e9d5ff;border:1px solid rgba(192,132,252,0.45);padding:1px 5px;border-radius:4px;font-size:0.68rem;font-weight:700;">1순위 지구단위</span>`
+          : `<span style="background:rgba(56,189,248,0.16);color:#bae6fd;border:1px solid rgba(56,189,248,0.35);padding:1px 5px;border-radius:4px;font-size:0.68rem;font-weight:700;">2순위 시·도조례</span>`;
+        return `
+          <tr>
+            <td>
+              <strong>${z.zoning_name}</strong> ${tierBadge}
+              <div style="font-size:0.69rem;color:var(--muted);">${z.applied_rule_source || ''}</div>
+            </td>
+            <td>${fmtArea(z.intersect_area_m2)}</td>
+            <td>${z.area_ratio_pct}%</td>
+            <td>${z.legal_max_bcr_pct}%</td>
+            <td><strong>${z.legal_max_far_pct}%</strong></td>
+          </tr>
+        `;
+      }).join('') || '<tr><td colspan="5" style="text-align:center;color:var(--muted);">선택된 필지가 없습니다.</td></tr>';
+
+      // [사용자 보완점 2 반영] 편입 도로 및 지분쪼개기 현황 렌더링
+      const roadBox = document.getElementById('roadSummaryBox');
+      if (!includeRoads) {
+        roadBox.innerHTML = `현재 도로 필지 편입이 <strong>OFF</strong> 상태입니다. 우측 상단 <strong>[도로 제외됨]</strong> 버튼을 누르면 구역 내 도로(지목: 도)를 포함하여 무상귀속·지분쪼개기 현황을 함께 분석합니다.`;
+        document.getElementById('roadTableBody').innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted);">도로 필지 제외 모드입니다.</td></tr>`;
+      } else if (ra.road_parcel_count === 0) {
+        roadBox.innerHTML = `현재 선택된 구역 내부에 50% 이상 포함된 도로 필지(지목: 도)가 없습니다. (합필 모드에서 도로를 직접 클릭해 추가할 수도 있습니다.)`;
+        document.getElementById('roadTableBody').innerHTML = `<tr><td colspan="6" style="text-align:center;color:var(--muted);">편입된 도로 필지가 없습니다.</td></tr>`;
+      } else {
+        roadBox.innerHTML = `
+          • 편입 도로: 총 <strong>${ra.road_parcel_count}필지 (${fmtArea(ra.road_area_m2)} · 구역의 ${ra.road_area_ratio_pct}%)</strong> — 국공유 도로 <strong style="color:#38bdf8;">${ra.public_road_count}필지(${fmtArea(ra.public_road_area_m2)})</strong> / 사유 도로(사도) <strong>${ra.private_road_count}필지(${fmtArea(ra.private_road_area_m2)})</strong><br/>
+          • 등기 소유주(공유인) 총원: <strong style="color:#fde047;">총 ${ra.total_road_owners_count}명</strong> (사도 동의율 산정 유효 대표소유자 <strong>${ra.effective_consent_rep_count}명</strong> — 1필지 1대표자 원칙)<br/>
+          • 지분쪼개기 경보: <strong style="color:#fb7185;">🚨 고위험(12인↑) ${ra.share_split_high_risk_count}필지</strong> · <strong style="color:#fbbf24;">⚠️ 주의(5~10인) ${ra.share_split_caution_count}필지</strong> (행 클릭 시 지분 구조 상세 확인)
+        `;
+        document.getElementById('roadTableBody').innerHTML = (ra.road_parcels_detail || []).map(rd => {
+          const rTag = rd.share_split_risk === 'HIGH'
+            ? `<span class="tag risk">🚨 고위험(최소 ${rd.min_share_area_m2}㎡)</span>`
+            : (rd.share_split_risk === 'CAUTION'
+                ? `<span class="tag mid">⚠️ 주의(최소 ${rd.min_share_area_m2}㎡)</span>`
+                : `<span class="tag high">${rd.ownership_type.startsWith('PUBLIC') ? '국공유(무상협의)' : '일반사도'}</span>`);
+          return `
+            <tr style="cursor:pointer;" onclick="focusParcelOnMap('${rd.pnu}', true)">
+              <td><strong style="color:#38bdf8;">${rd.short_jibun}</strong></td>
+              <td>${rd.road_label.replace('도로 (', '').replace(')', '')}<div style="font-size:0.69rem;color:var(--muted);">${rd.ownership_label}</div></td>
+              <td>${fmtArea(rd.area_m2)}</td>
+              <td><strong style="color:${rd.owner_count >= 5 ? '#fb7185' : '#e2e8f0'};">${rd.owner_count}명</strong></td>
+              <td>${rTag}</td>
+              <td><button class="del-row-btn" onclick="event.stopPropagation(); toggleSingleParcelInZone('${rd.pnu}')">제척</button></td>
+            </tr>
+          `;
+        }).join('');
+      }
+
+      document.getElementById('barCurText').textContent = `${fmtArea(data.current_total_far_calc_area_m2)} (${data.current_achieved_far_pct}%)`;
+      document.getElementById('barMaxText').textContent = `${fmtArea(data.max_legal_far_area_m2)} (${data.weighted_legal_far_pct}%)`;
+      const ratio = data.max_legal_far_area_m2 > 0
+        ? Math.min(100, (data.current_total_far_calc_area_m2 / data.max_legal_far_area_m2) * 100)
+        : 0;
+      document.getElementById('farProgressBar').style.width = `${ratio.toFixed(1)}%`;
+
+      const upFar = Math.max(300, data.weighted_legal_far_pct + 50);
+      const upMax = Math.round(data.total_parcel_area_m2 * (upFar / 100));
+      const upGap = Math.round(upMax - data.current_total_far_calc_area_m2);
+      document.getElementById('simUpzoneText').innerHTML = data.parcel_count > 0
+        ? `✨ <strong>특례(${upFar.toFixed(0)}%) 적용 시</strong>: 추가 가용 <strong>+${fmtArea(upGap)}</strong> (전용 84㎡ 환산 약 <strong>+${Math.max(0, Math.round(upGap / 112))}세대</strong>)`
+        : '지도에서 영역을 그리거나 합필 필지를 선택하세요.';
+
+      document.getElementById('selectedListCountLabel').textContent = `총 ${selProps.length}필지`;
+      const displayList = [...selProps];
+      if (!useManualPnuOverride) {
+        displayList.sort((a, b) => {
+          const aLm = ['차사랑카센터', '해가든아파트', '일심아파트'].includes(a.bld_nm) ? 2 : (a.bld_nm !== '일반건축물' ? 1 : 0);
+          const bLm = ['차사랑카센터', '해가든아파트', '일심아파트'].includes(b.bld_nm) ? 2 : (b.bld_nm !== '일반건축물' ? 1 : 0);
+          if (aLm !== bLm) return bLm - aLm;
+          return b.land_area_m2 - a.land_area_m2;
+        });
+      }
+      document.getElementById('landmarkTableBody').innerHTML = displayList.slice(0, 35).map((p, idx) => `
+        <tr style="cursor:pointer;" onclick="focusParcelOnMap('${p.pnu}', true)">
+          <td style="color:#60a5fa;font-weight:800;">${idx + 1}</td>
+          <td><strong>${p.short_jibun || p.jibun}</strong> <span style="color:var(--muted);">${p.is_road ? `🛣️ 소유주 ${p.owner_count}명` : p.bld_nm}</span></td>
+          <td>${fmtArea(p.land_area_m2)}</td>
+          <td><strong>${p.is_road ? '도로(도)' : p.vl_rat + '%'}</strong></td>
+          <td>${p.is_road ? '-' : (p.building_age ?? '-') + '년'}</td>
+          <td><button class="del-row-btn" onclick="event.stopPropagation(); toggleSingleParcelInZone('${p.pnu}')">제척</button></td>
+        </tr>
+      `).join('') || '<tr><td colspan="6" style="text-align:center;color:var(--muted);">선택된 필지가 없습니다.</td></tr>';
+
+      const farMargin = data.weighted_legal_far_pct - data.current_achieved_far_pct;
+      const agingOk = data.aging.aged_building_count_ratio_pct >= 66.7;
+      const moaOk = data.aging.aged_building_count_ratio_pct >= 57.0;
+      let grade = 'B', vTitle = '보통 (경계 미세 조정 권장)';
+      if (data.parcel_count === 0) { grade = '-'; vTitle = '구역 미선택'; }
+      else if (farMargin >= 100 && agingOk) { grade = 'A'; vTitle = '우수 (가로주택 · 모아타운 추진 적합)'; }
+      else if (farMargin >= 70 && moaOk) { grade = 'A-'; vTitle = '양호 (모아타운 완화 기준 적합)'; }
+      else if (!moaOk) { grade = 'C'; vTitle = '주의 (노후도 미달 — 표에서 신축 필지 [제척] 권장)'; }
+
+      document.getElementById('verdictBox').innerHTML = data.parcel_count === 0
+        ? '하단 <strong>[✏️ 영역 그리기]</strong>(다각형·사각형·원형·필지합필)로 구역을 설정해 보세요.'
+        : `
+          <strong>[사업성 등급: ${grade} — ${vTitle}]</strong><br/>
+          • <strong>구역 확정</strong>: 통합 경계선 내부 <strong>${data.parcel_count}필지(${fmtArea(data.total_parcel_area_m2)})</strong> 결합 완료.<br/>
+          • <strong>용적률 여유</strong>: 현황 <strong>${data.current_achieved_far_pct}%</strong> → 조례 <strong>${data.weighted_legal_far_pct}%</strong> (기본 <strong>${gapSign}${fmtArea(data.capacity_gap_m2)}</strong> 증축 가능).<br/>
+          • <strong>노후도</strong>: ${agingYears}년↑ 동수 비율 <strong>${data.aging.aged_building_count_ratio_pct}%</strong> (${agingOk ? '법정 66.7% 충족 ✅' : (moaOk ? '모아타운 57% 충족 ⚠️' : '기준 미달 ❌')})
+        `;
+    }
+
+    // =========================================================================
+    // 11. 탭 전환 & 탭 2 리포트 차트 & 탭 3 자동 갱신 센터
+    // =========================================================================
+    function switchTab(tabName) {
+      currentTab = tabName;
+      document.getElementById('btnTabMap').classList.toggle('active', tabName === 'map');
+      document.getElementById('btnTabReport').classList.toggle('active', tabName === 'report');
+      document.getElementById('btnTabSync').classList.toggle('active', tabName === 'sync');
+
+      document.getElementById('tab-map-view').classList.toggle('active', tabName === 'map');
+      document.getElementById('tab-report-view').classList.toggle('active', tabName === 'report');
+      document.getElementById('tab-sync-view').classList.toggle('active', tabName === 'sync');
+
+      if (tabName === 'map') setTimeout(() => map.invalidateSize(), 100);
+      else if (tabName === 'report') renderReportView();
+      else if (tabName === 'sync') loadSyncStatus();
+    }
+
+    function destroyChart(id) {
+      if (chartInstances[id]) { chartInstances[id].destroy(); delete chartInstances[id]; }
+    }
+
+    function renderReportView() {
+      if (!latestZoneData) return;
+      const d = latestZoneData;
+      const selProps = [];
+      orderedSelectedPnus.forEach(pnu => { if (knownParcelsMap.has(pnu)) selProps.push(knownParcelsMap.get(pnu)); });
+      const areaTitle = inferAreaLabel(selProps);
+
+      const farMargin = d.weighted_legal_far_pct - d.current_achieved_far_pct;
+      const agingCntPct = d.aging.aged_building_count_ratio_pct;
+      let grade = 'B';
+      if (d.parcel_count === 0) grade = '-';
+      else if (farMargin >= 100 && agingCntPct >= 66.7) grade = 'A';
+      else if (farMargin >= 70 && agingCntPct >= 57.0) grade = 'A-';
+      else if (agingCntPct < 57.0) grade = 'C';
+
+      const max275 = Math.round(d.total_parcel_area_m2 * 2.75 * 100) / 100;
+      const gap275 = Math.round((max275 - d.current_total_far_calc_area_m2) * 100) / 100;
+      const max300 = Math.round(d.total_parcel_area_m2 * 3.00 * 100) / 100;
+      const gap300 = Math.round((max300 - d.current_total_far_calc_area_m2) * 100) / 100;
+
+      document.getElementById('repTitle').textContent = `${areaTitle} — 정비사업 사업성 평가 리포트`;
+      document.getElementById('repSubtitle').innerHTML =
+        `• 확정 대지면적: <strong>${fmtArea(d.total_parcel_area_m2)}</strong> (${d.parcel_count}필지, 50% 미만 제외 ${(d.excluded_under_50pct || []).length}필지) · 추정 공시지가 합계 <strong>약 ${(d.total_official_price_eok || 0).toLocaleString()}억원</strong>`;
+      document.getElementById('repGrade').textContent = grade;
+      document.getElementById('repGradeDesc').innerHTML =
+        `<strong style="color:#34d399;">선택 구역 종합 등급</strong><br/>• 조례 여유: <strong>${farMargin.toFixed(2)}%p</strong><br/>• 노후도: <strong>${agingCntPct}%</strong><br/>• 300% 특례 시: <strong>+${fmtArea(gap300)}</strong>`;
+
+      document.getElementById('repFarCompare').textContent = `${d.current_achieved_far_pct.toFixed(2)}% → ${d.weighted_legal_far_pct.toFixed(2)}%`;
+      document.getElementById('repFarSub').textContent = `300% 특례 시 +${(300 - d.current_achieved_far_pct).toFixed(2)}%p 상승 여력`;
+      document.getElementById('repCapGap').textContent = `+${fmtArea(d.capacity_gap_m2)}`;
+      document.getElementById('repCapGapUpzone').textContent = `종상향(300%) 시 최대 +${fmtArea(gap300)}`;
+      document.getElementById('repAgingCompare').textContent = `${agingCntPct.toFixed(2)}%`;
+      document.getElementById('repAgingSub').textContent = `${d.aging.threshold_years}년↑ ${d.aging.aged_building_count}/${d.aging.total_building_count}동 · 연면적 ${d.aging.aged_building_floor_area_ratio_pct.toFixed(2)}%`;
+
+      const uBase = Math.max(0, Math.round(d.capacity_gap_m2 / 112));
+      const uMax = Math.max(0, Math.round(gap300 / 112));
+      document.getElementById('repUnits').textContent = `+${uBase} ~ +${uMax} 세대`;
+      document.getElementById('repLandPriceSub').textContent = `추정 공시지가 합계: 약 ${(d.total_official_price_eok || 0).toLocaleString()}억원`;
+
+      document.getElementById('repScenarioTableBody').innerHTML = `
+        <tr><td><strong>현재 현황 (Baseline)</strong></td><td>${d.current_achieved_far_pct}%</td><td>${fmtArea(d.current_total_far_calc_area_m2)}</td><td>${fmtArea(d.current_total_far_calc_area_m2)}</td><td>-</td><td>현황 (${d.aging.total_building_count}동)</td></tr>
+        <tr><td><strong>시나리오 A (유효 법규 가중평균)</strong></td><td><strong>${d.weighted_legal_far_pct}%</strong></td><td>${fmtArea(d.max_legal_far_area_m2)}</td><td>${fmtArea(d.current_total_far_calc_area_m2)}</td><td style="color:var(--accent);font-weight:700;">+${fmtArea(d.capacity_gap_m2)}</td><td>약 +${uBase} 세대 (참고 추정치)</td></tr>
+        <tr><td><strong>시나리오 B (종상향 275%)</strong></td><td><strong>275.00%</strong></td><td>${fmtArea(max275)}</td><td>${fmtArea(d.current_total_far_calc_area_m2)}</td><td style="color:#34d399;font-weight:700;">+${fmtArea(gap275)}</td><td>약 +${Math.max(0, Math.round(gap275 / 112))} 세대 (참고 추정치)</td></tr>
+        <tr><td><strong>시나리오 C (모아타운 300%)</strong></td><td><strong>300.00%</strong></td><td>${fmtArea(max300)}</td><td>${fmtArea(d.current_total_far_calc_area_m2)}</td><td style="color:#34d399;font-weight:800;">+${fmtArea(gap300)}</td><td><strong>약 +${uMax} 세대 (참고 추정치)</strong></td></tr>
+      `;
+
+      // [피드백 1·2·3 통합 반영] 4단계 개략 사업수지(Pro-Forma) 파이프라인 & 법규 위계·산출 가정 명시
+      const raRep = d.road_analysis || { road_parcel_count: 0, road_area_m2: 0, total_road_owners_count: 0, share_split_high_risk_count: 0, share_split_caution_count: 0 };
+      const lhRep = d.legal_hierarchy_summary || { district_plan_parcel_count: 0, ordinance_only_parcel_count: 0 };
+      // 개략 사업수지 참고 추정 산식 (지상 허용연면적 + 지하주차장 부속연면적 35% 감안)
+      const jisangMaxPy = d.max_legal_far_area_m2 * 0.3025;
+      const totalBuildPy = jisangMaxPy * 1.35;
+      // 공시지가 대비 실거래 토지보상 현실화 배율(약 2.15배), 평당 공사비+제비용(약 920만원/평), 평당 분양매출(공시지가 연동)
+      const estLandCostEok = Math.round((d.total_official_price_eok || 0) * 2.15 * 10) / 10;
+      const estConstCostEok = Math.round((totalBuildPy * 0.092) * 10) / 10; // 평당 920만원 = 0.092억
+      const avgUnitOffPrice = d.total_parcel_area_m2 > 0 ? ((d.total_official_price_eok * 100000000) / d.total_parcel_area_m2) : 6500000;
+      const salePerPyEok = Math.max(0.34, Math.min(0.85, (avgUnitOffPrice / 10000000) * 0.58));
+      const estGdvEok = Math.round((jisangMaxPy * 0.86 * salePerPyEok) * 10) / 10;
+      const estProfitEok = Math.round((estGdvEok - estLandCostEok - estConstCostEok) * 10) / 10;
+
+      document.getElementById('repProFormaBox').innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:12px;">
+          <div style="background:rgba(30,41,59,0.85);border:1px solid #334155;padding:10px 12px;border-radius:9px;">
+            <div style="font-size:0.73rem;color:#94a3b8;">① 유효 법규 최대 지상연면적</div>
+            <div style="font-size:1.08rem;font-weight:800;color:#38bdf8;">${fmtArea(d.max_legal_far_area_m2)}</div>
+            <div style="font-size:0.71rem;color:#cbd5e1;">가중평균 ${d.weighted_legal_far_pct}% (지하포함 시공 약 ${Math.round(totalBuildPy).toLocaleString()}평)</div>
+          </div>
+          <div style="background:rgba(30,41,59,0.85);border:1px solid #334155;padding:10px 12px;border-radius:9px;">
+            <div style="font-size:0.73rem;color:#94a3b8;">② 추정 총분양매출 (GDV, 참고치)</div>
+            <div style="font-size:1.08rem;font-weight:800;color:#34d399;">약 ${estGdvEok.toLocaleString()}억원</div>
+            <div style="font-size:0.71rem;color:#cbd5e1;">유효 분양면적 86% · 평당 약 ${Math.round(salePerPyEok * 10000).toLocaleString()}만원 가정</div>
+          </div>
+          <div style="background:rgba(30,41,59,0.85);border:1px solid #334155;padding:10px 12px;border-radius:9px;">
+            <div style="font-size:0.73rem;color:#94a3b8;">③ 추정 토지·도로비 + ④ 공사·사업비</div>
+            <div style="font-size:1.08rem;font-weight:800;color:#fbbf24;">약 ${(Math.round((estLandCostEok + estConstCostEok) * 10) / 10).toLocaleString()}억원</div>
+            <div style="font-size:0.71rem;color:#cbd5e1;">토지 약 ${estLandCostEok.toLocaleString()}억(공시×2.15) + 공사·제비 약 ${estConstCostEok.toLocaleString()}억</div>
+          </div>
+          <div style="background:rgba(30,41,59,0.85);border:1px solid #334155;padding:10px 12px;border-radius:9px;">
+            <div style="font-size:0.73rem;color:#94a3b8;">⑤ 개략 세전 개발수익 (②−③−④)</div>
+            <div style="font-size:1.08rem;font-weight:800;color:${estProfitEok >= 0 ? '#34d399' : '#f87171'};">${estProfitEok >= 0 ? '+' : ''}${estProfitEok.toLocaleString()}억원</div>
+            <div style="font-size:0.71rem;color:#fbbf24;">⚠️ 초기 기획 검토용 단순 추정치</div>
+          </div>
+        </div>
+        <div style="background:rgba(2,6,23,0.55);border:1px solid #334155;border-radius:8px;padding:10px 13px;font-size:0.77rem;color:#cbd5e1;">
+          • <strong>데이터·법령 기준일</strong>: <strong>${d.data_reference_date || '2026.12.08'}</strong> (주 사용자 타깃: 소규모 정비사업·합필 신축 초기 타당성 검토 현업 기획자)<br/>
+          • <strong>적용 법규 위계 및 출처</strong>: <strong>[1순위] 지구단위계획 결정고시</strong>(${lhRep.district_plan_parcel_count}필지, 조례에 우선 적용) → <strong>[2순위] 서울특별시 도시계획 조례 제54·55조</strong>(${lhRep.ordinance_only_parcel_count}필지) → <strong>[3순위] 국토계획법 시행령 제85조 상한</strong><br/>
+          • <strong>편입 도로·지분쪼개기 진단</strong>: 도로 ${raRep.road_parcel_count}필지(${fmtArea(raRep.road_area_m2)}) · 소유주 총 ${raRep.total_road_owners_count}명 (고위험 지분쪼개기 ${raRep.share_split_high_risk_count}필지 / 주의 ${raRep.share_split_caution_count}필지, 사도는 인근 대지 공시지가의 1/3 수준 반영)<br/>
+          • <strong>주요 산출 가정 및 면책 고지</strong>: 세대수는 전용 84㎡(공급 약 112㎡) 단순 환산치이며, 개략 수지는 기부채납·임대주택 의무비율·금융비용·실제 감정평가액 반영 전 <strong>참고용 추정치</strong>입니다. 최종 법적 행위제한은 <a href="https://www.eum.go.kr/" target="_blank" rel="noopener" style="color:#38bdf8;font-weight:700;">토지이음(eum.go.kr) ↗</a> 및 관할 지자체 고시문으로 반드시 확인하시기 바랍니다.
+        </div>
+      `;
+
+      Chart.defaults.color = '#94a3b8';
+      destroyChart('chartScenarioGap');
+      chartInstances['chartScenarioGap'] = new Chart(document.getElementById('chartScenarioGap'), {
+        type: 'bar',
+        data: {
+          labels: ['현재 현황', `현행 조례(${d.weighted_legal_far_pct}%)`, '종상향(275%)', '특례(300%)'],
+          datasets: [
+            { label: '기축 용적률연면적(㎡)', data: [d.current_total_far_calc_area_m2, d.current_total_far_calc_area_m2, d.current_total_far_calc_area_m2, d.current_total_far_calc_area_m2], backgroundColor: 'rgba(148,163,184,0.55)', stack: 'S0' },
+            { label: '순증 Capacity Gap(㎡)', data: [0, Math.max(0, d.capacity_gap_m2), Math.max(0, gap275), Math.max(0, gap300)], backgroundColor: ['#10b981', '#38bdf8', '#818cf8', '#34d399'], stack: 'S0' }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: { stacked: true }, y: { stacked: true } } }
+      });
+
+      destroyChart('chartZoningDoughnut');
+      const zb = d.zoning_breakdown || [];
+      chartInstances['chartZoningDoughnut'] = new Chart(document.getElementById('chartZoningDoughnut'), {
+        type: 'doughnut',
+        data: {
+          labels: zb.map(z => `${z.zoning_name} (${z.legal_max_far_pct}%)`),
+          datasets: [{ data: zb.map(z => z.intersect_area_m2), backgroundColor: ['#38bdf8', '#818cf8', '#34d399', '#fbbf24'], borderColor: '#0f172a', borderWidth: 2 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, cutout: '60%' }
+      });
+
+      destroyChart('chartLandmarkFar');
+      const sortedByFar = [...selProps].filter(p => p.has_building).sort((a, b) => a.vl_rat - b.vl_rat);
+      const sampleParcels = sortedByFar.length <= 8 ? sortedByFar : [...sortedByFar.slice(0, 4), ...sortedByFar.slice(-4)];
+      chartInstances['chartLandmarkFar'] = new Chart(document.getElementById('chartLandmarkFar'), {
+        type: 'bar',
+        data: {
+          labels: sampleParcels.map(p => `${p.short_jibun || p.jibun} (${p.bld_nm.substring(0, 6)})`),
+          datasets: [{ label: '현황 용적률 (%)', data: sampleParcels.map(p => p.vl_rat), backgroundColor: sampleParcels.map(p => p.vl_rat < 130 ? '#34d399' : (p.vl_rat < 190 ? '#38bdf8' : '#ef4444')), borderRadius: 4 }]
+        },
+        options: { indexAxis: 'y', responsive: true, maintainAspectRatio: false }
+      });
+
+      destroyChart('chartAgingBar');
+      chartInstances['chartAgingBar'] = new Chart(document.getElementById('chartAgingBar'), {
+        type: 'bar',
+        data: {
+          labels: ['동수 노후도 (%)', '연면적 노후도 (%)', '가로주택 법정기준 (66.7%)', '모아타운 완화기준 (57.0%)'],
+          datasets: [{ label: `선택 구역 (${d.aging.threshold_years}년 기준)`, data: [d.aging.aged_building_count_ratio_pct, d.aging.aged_building_floor_area_ratio_pct, 66.7, 57.0], backgroundColor: ['#fbbf24', '#fb7185', 'rgba(56,189,248,0.45)', 'rgba(52,211,153,0.45)'], borderRadius: 5 }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { min: 0, max: 100 } } }
+      });
+
+      destroyChart('chartDecadeDist');
+      const dec = { '~1991년': 0, '1992~1995년': 0, '1996~2000년': 0, '2001~2010년': 0, '2011년~신축': 0 };
+      const decArea = { '~1991년': 0, '1992~1995년': 0, '1996~2000년': 0, '2001~2010년': 0, '2011년~신축': 0 };
+      selProps.filter(p => p.has_building).forEach(p => {
+        const y = parseInt((p.use_apr_day || '1990').substring(0, 4), 10);
+        let k = '2011년~신축';
+        if (y <= 1991) k = '~1991년';
+        else if (y <= 1995) k = '1992~1995년';
+        else if (y <= 2000) k = '1996~2000년';
+        else if (y <= 2010) k = '2001~2010년';
+        dec[k] += 1; decArea[k] += p.tot_area_m2;
+      });
+      chartInstances['chartDecadeDist'] = new Chart(document.getElementById('chartDecadeDist'), {
+        type: 'bar',
+        data: {
+          labels: Object.keys(dec),
+          datasets: [
+            { label: '건축물 동수(동)', data: Object.values(dec), backgroundColor: 'rgba(56,189,248,0.75)', yAxisID: 'y' },
+            { label: '연면적 합계(㎡)', data: Object.values(decArea).map(Math.round), type: 'line', borderColor: '#34d399', yAxisID: 'y1' }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, scales: { y: { position: 'left' }, y1: { position: 'right', grid: { drawOnChartArea: false } } } }
+      });
+
+      destroyChart('chartRadarScore');
+      const sGap = Math.min(98, Math.max(20, Math.round(farMargin * 0.8)));
+      const sAgeCnt = Math.min(98, Math.round(d.aging.aged_building_count_ratio_pct * 1.1));
+      const sAgeArea = Math.min(98, Math.round(d.aging.aged_building_floor_area_ratio_pct * 1.15));
+      const sScale = Math.min(95, Math.max(35, Math.round((d.total_parcel_area_m2 / 25000) * 90)));
+      const sUpzone = d.weighted_legal_far_pct >= 220 ? 90 : 78;
+      chartInstances['chartRadarScore'] = new Chart(document.getElementById('chartRadarScore'), {
+        type: 'radar',
+        data: {
+          labels: ['용적률 잔여용량', '동수 노후도', '연면적 노후도', '대지규모 적정성', '종상향 잠재력'],
+          datasets: [{ label: areaTitle, data: [sGap, sAgeCnt, sAgeArea, sScale, sUpzone], backgroundColor: 'rgba(37,99,235,0.25)', borderColor: '#3b82f6', borderWidth: 2 }]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          layout: { padding: { left: 22, right: 22, top: 10, bottom: 10 } },
+          scales: { r: { min: 0, max: 100, ticks: { display: false } } }
+        }
+      });
+    }
+
+    async function loadSyncStatus() {
+      try {
+        const res = await fetch('/api/v1/sync/status');
+        if (!res.ok) return;
+        latestSyncData = await res.json();
+        renderSyncUI(latestSyncData);
+      } catch (_e) {}
+    }
+
+    function renderSyncUI(syncData) {
+      if (!syncData) return;
+      document.getElementById('chkMasterScheduler').checked = syncData.auto_scheduler_enabled;
+      document.getElementById('headerSyncPill').textContent = syncData.auto_scheduler_enabled
+        ? `🟢 3계층 자동갱신 ON (${syncData.active_events.length ? '변동 ' + syncData.active_events.length + '건' : '최신'})`
+        : '⚪ 자동갱신 일시중지';
+      document.getElementById('dupStatusLabel').textContent = syncData.district_plan_name;
+
+      const order = ['ordinance', 'district_plan', 'building_change'];
+      document.getElementById('tierCardsContainer').innerHTML = order.map(key => {
+        const p = syncData.policies[key];
+        return `
+          <div class="tier-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <span class="tier-badge">${p.tier} · ${p.cycle_label.split(' ')[0]}</span>
+              <label style="font-size:0.77rem;color:#cbd5e1;cursor:pointer;">
+                <input type="checkbox" data-policy-enable="${key}" ${p.enabled ? 'checked' : ''} onchange="saveSyncPolicy()" /> 자동갱신
+              </label>
+            </div>
+            <div style="font-size:0.95rem;font-weight:800;">${p.target_name}</div>
+            <div style="font-size:0.77rem;color:var(--muted);line-height:1.45;">
+              • 원천: ${p.source_api}<br/>• 방식: ${p.method}<br/>
+              • 버전: <code style="color:#34d399;">${p.version_tag}</code><br/>• 최근: ${p.last_synced_at}
+            </div>
+            <div style="display:flex;gap:7px;margin-top:auto;padding-top:8px;border-top:1px solid #334155;">
+              <select data-policy-cycle="${key}" onchange="saveSyncPolicy()" style="flex:1;font-size:0.76rem;">
+                <option value="DAILY" ${p.cycle === 'DAILY' ? 'selected' : ''}>일 1회 (매일 04:00)</option>
+                <option value="WEEKLY" ${p.cycle === 'WEEKLY' ? 'selected' : ''}>주 1회 (매주 월 02:00)</option>
+                <option value="MONTHLY" ${p.cycle === 'MONTHLY' ? 'selected' : ''}>월 1회 (매월 1일 03:00)</option>
+                <option value="REALTIME_30S" ${p.cycle === 'REALTIME_30S' ? 'selected' : ''}>실시간 감시 (30초)</option>
+              </select>
+              <button class="action-btn" style="font-size:0.76rem;" onclick="triggerManualSync('${key}')">즉시 점검</button>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('syncLogTableBody').innerHTML = (syncData.recent_logs || []).map(log => `
+        <tr>
+          <td style="white-space:nowrap;color:var(--muted);font-family:monospace;">${log.timestamp}</td>
+          <td><span class="tag ${log.severity === 'WARNING' ? 'risk' : (log.severity === 'INFO' ? 'mid' : 'high')}">${log.badge}</span></td>
+          <td><strong>${log.title}</strong><br/><span style="color:var(--muted);font-size:0.76rem;">${log.detail}</span></td>
+          <td style="font-weight:700;color:${log.severity === 'WARNING' ? '#f87171' : '#34d399'};">${log.impact_summary}</td>
+        </tr>
+      `).join('');
+    }
+
+    async function saveSyncPolicy() {
+      const policies = {};
+      document.querySelectorAll('[data-policy-enable]').forEach(el => {
+        const k = el.getAttribute('data-policy-enable'); policies[k] = policies[k] || {}; policies[k].enabled = el.checked;
+      });
+      document.querySelectorAll('[data-policy-cycle]').forEach(el => {
+        const k = el.getAttribute('data-policy-cycle'); policies[k] = policies[k] || {}; policies[k].cycle = el.value;
+      });
+      const res = await fetch('/api/v1/sync/policy', {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ auto_scheduler_enabled: document.getElementById('chkMasterScheduler').checked, policies })
+      });
+      latestSyncData = await res.json();
+      renderSyncUI(latestSyncData);
+    }
+
+    async function triggerManualSync(target) {
+      const res = await fetch('/api/v1/sync/run', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ target })
+      });
+      latestSyncData = await res.json();
+      renderSyncUI(latestSyncData);
+    }
+
+    async function simulateSyncEvent(eventType) {
+      const res = await fetch('/api/v1/sync/simulate', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ event_type: eventType })
+      });
+      latestSyncData = await res.json();
+      renderSyncUI(latestSyncData);
+      await loadParcelsInViewport();
+      await runAnalysis();
+    }
+
+    // =========================================================================
+    // 12. 실제 국토부 연속지적도(V-World API / 공식 SHP·GeoJSON) 연결 설정 센터
+    // =========================================================================
+    function updateDataSourceUI(status) {
+      if (!status) return;
+      const prevVworld = datasourceStatus.vworld_configured;
+      datasourceStatus = status;
+      const pill = document.getElementById('headerDataSourcePill');
+      const banner = document.getElementById('unconfiguredRealDataBanner');
+
+      if (status.is_real_data_connected) {
+        const modeTxt = status.vworld_configured && status.local_parcel_count > 0
+          ? `🟢 실데이터 연결 (V-World + SHP ${status.local_parcel_count.toLocaleString()}필지)`
+          : (status.vworld_configured
+              ? '🟢 실데이터 연결됨 (국토부 V-World 연속지적도)'
+              : `🟢 실데이터 연결됨 (공식 SHP ${status.local_parcel_count.toLocaleString()}필지)`);
+        pill.textContent = modeTxt;
+        pill.classList.add('connected');
+        if (banner) banner.style.display = 'none';
+      } else {
+        pill.textContent = '⚠️ 실데이터(연속지적도) 미연결 · 클릭하여 설정';
+        pill.classList.remove('connected');
+        if (banner) banner.style.display = 'block';
+      }
+
+      const stEl = document.getElementById('dsCurrentStatusBox');
+      if (stEl) {
+        const filesHtml = (status.local_files || []).length
+          ? `<br/>• 로드된 로컬 공식 도면: <strong style="color:#34d399;">${status.local_files.join(', ')}</strong>`
+          : '';
+        const errHtml = status.last_error
+          ? `<br/>• <span style="color:#f87171;">최근 API 오류: ${status.last_error}</span>`
+          : '';
+        const lockedNotice = status.config_locked
+          ? `<br/>• <span style="color:#38bdf8;">🔒 공개 온라인 배포 모드 — API 키 및 서버 설정은 환경변수로 안전하게 잠금 보호됩니다.</span>`
+          : '';
+        const vwDisp = status.vworld_configured
+          ? (status.config_locked ? '연결됨 (서버 환경변수 보호)' : `${status.vworld_key_masked} (도메인: ${status.vworld_domain})`)
+          : '미설정';
+        const pkDisp = status.public_data_configured
+          ? (status.config_locked ? '연결됨 (서버 환경변수 보호)' : status.public_data_key_masked)
+          : '미설정 (선택사항)';
+        stEl.innerHTML = `
+          • 현재 모드: <strong style="color:${status.is_real_data_connected ? '#34d399' : '#fbbf24'};">${status.mode}</strong><br/>
+          • 브이월드 API 키: <strong>${vwDisp}</strong><br/>
+          • 공공데이터포털 건축HUB 키: <strong>${pkDisp}</strong>${filesHtml}${errHtml}${lockedNotice}
+        `;
+      }
+      document.querySelectorAll('.ds-editable-section').forEach(sec => {
+        sec.style.display = status.config_locked ? 'none' : 'block';
+      });
+      if (prevVworld !== status.vworld_configured) {
+        applyActiveBasemap();
+      }
+    }
+
+    async function loadDataSourceStatus() {
+      try {
+        const res = await fetch('/api/v1/datasource/status');
+        if (!res.ok) return;
+        const st = await res.json();
+        updateDataSourceUI(st);
+        const domInput = document.getElementById('inputVworldDomain');
+        if (domInput && st.vworld_domain) domInput.value = st.vworld_domain;
+      } catch (_e) {}
+    }
+
+    function openDataSourceModal() {
+      loadDataSourceStatus();
+      document.getElementById('datasourceModal').classList.add('open');
+    }
+
+    function closeDataSourceModal() {
+      document.getElementById('datasourceModal').classList.remove('open');
+    }
+
+    async function testVworldKey() {
+      const keyVal = document.getElementById('inputVworldKey').value.trim();
+      const domVal = document.getElementById('inputVworldDomain').value.trim() || 'http://localhost';
+      const out = document.getElementById('dsTestResultBox');
+      out.style.display = 'block';
+      out.style.color = '#38bdf8';
+      out.textContent = '⏳ 브이월드 LP_PA_CBND_BUBUN 연속지적도 실시간 조회 테스트 중 (서초구 예술의전당 앞 삼성빌라)...';
+      try {
+        const res = await fetch('/api/v1/datasource/test-vworld', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ vworld_api_key: keyVal, vworld_domain: domVal })
+        });
+        const d = await res.json();
+        if (d.ok) {
+          out.style.color = '#34d399';
+          out.innerHTML = `✅ ${d.message}<br/><span style="color:#cbd5e1;font-size:0.75rem;">샘플: ${(d.sample_parcels || []).join(' | ')}</span>`;
+        } else {
+          out.style.color = '#f87171';
+          out.textContent = `❌ ${d.error || '연결 실패'}`;
+        }
+      } catch (e) {
+        out.style.color = '#f87171';
+        out.textContent = `❌ 통신 오류: ${e}`;
+      }
+    }
+
+    async function saveDataSourceConfig() {
+      const vk = document.getElementById('inputVworldKey').value.trim();
+      const vd = document.getElementById('inputVworldDomain').value.trim() || 'http://localhost';
+      const pk = document.getElementById('inputPublicDataKey').value.trim();
+      const body = { vworld_domain: vd };
+      if (vk) body.vworld_api_key = vk;
+      if (pk) body.public_data_api_key = pk;
+
+      const out = document.getElementById('dsTestResultBox');
+      out.style.display = 'block';
+      out.style.color = '#38bdf8';
+      out.textContent = '⏳ 설정을 .env에 저장하고 실제 연속지적도를 불러오는 중...';
+
+      const res = await fetch('/api/v1/datasource/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const d = await res.json();
+      if (d.ok && d.status) {
+        updateDataSourceUI(d.status);
+        out.style.color = '#34d399';
+        out.textContent = '✅ 저장 완료! 현재 지도 위치의 실제 연속지적도 필지를 즉시 불러옵니다.';
+        closeDataSourceModal();
+        await loadParcelsInViewport();
+      }
+    }
+
+    async function uploadRealCadastralFile() {
+      const inp = document.getElementById('inputCadastralFile');
+      const out = document.getElementById('dsUploadResultBox');
+      if (!inp.files || !inp.files.length) {
+        out.style.display = 'block';
+        out.style.color = '#fbbf24';
+        out.textContent = '업로드할 연속지적도 .zip 또는 .geojson 파일을 먼저 선택해 주세요.';
+        return;
+      }
+      const file = inp.files[0];
+      out.style.display = 'block';
+      out.style.color = '#38bdf8';
+      out.textContent = `⏳ '${file.name}' (${(file.size / 1024 / 1024).toFixed(2)}MB) 파싱 및 좌표계 변환 중...`;
+
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const dataUrl = String(reader.result || '');
+          const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+          const res = await fetch('/api/v1/datasource/upload', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ filename: file.name, content_base64: b64 })
+          });
+          const d = await res.json();
+          if (d.ok) {
+            updateDataSourceUI(d.status);
+            out.style.color = '#34d399';
+            out.textContent = `✅ 업로드 완료! 총 ${Number(d.total_local_parcels || 0).toLocaleString()}개 실제 필지 로드됨.`;
+            if (d.bounds && d.bounds.length === 4) {
+              const [minLon, minLat, maxLon, maxLat] = d.bounds;
+              map.setView([(minLat + maxLat) / 2, (minLon + maxLon) / 2], 17);
+            }
+            closeDataSourceModal();
+            await loadParcelsInViewport();
+          } else {
+            out.style.color = '#f87171';
+            out.textContent = `❌ ${d.error || '업로드 실패'}`;
+          }
+        } catch (err) {
+          out.style.color = '#f87171';
+          out.textContent = `❌ 업로드 오류: ${err}`;
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    // 초기 실행: 실데이터 연결 상태 확인 후 연결되어 있으면 즉시 실제 연속지적도 로드!
+    useManualPnuOverride = true;
+    orderedSelectedPnus = [];
+    selectedPnuSet.clear();
+    loadDataSourceStatus()
+      .then(() => loadParcelsInViewport())
+      .then(() => loadSyncStatus());
+  </script>
+
+  <!-- 실데이터(국토교통부 V-World 연속지적도 / 공식 SHP·GeoJSON) 연결 모달 -->
+  <div class="ds-modal-backdrop" id="datasourceModal" onclick="if(event.target===this) closeDataSourceModal()">
+    <div class="ds-modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #334155;padding-bottom:10px;margin-bottom:14px;">
+        <div>
+          <h3 style="font-size:1.05rem;font-weight:800;color:#f8fafc;">🔑 실제 국토교통부 연속지적도 연결 설정</h3>
+          <div style="font-size:0.76rem;color:#94a3b8;margin-top:2px;">가짜 사각형 격자 없이 대한민국 100% 실제 필지 모양·도로('도')·소유인수·건축물대장을 불러옵니다.</div>
+        </div>
+        <button onclick="closeDataSourceModal()" style="background:#1e293b;color:#cbd5e1;border:1px solid #475569;padding:4px 9px;border-radius:6px;cursor:pointer;">✕</button>
+      </div>
+
+      <div id="dsCurrentStatusBox" style="background:#1e293b;border:1px solid #334155;border-radius:9px;padding:10px 12px;font-size:0.78rem;line-height:1.6;margin-bottom:14px;color:#cbd5e1;">
+        상태 확인 중...
+      </div>
+
+      <div class="ds-editable-section" style="background:rgba(37,99,235,0.08);border:1px solid rgba(59,130,246,0.35);border-radius:10px;padding:13px 14px;margin-bottom:14px;">
+        <div style="font-weight:800;font-size:0.88rem;color:#60a5fa;margin-bottom:8px;">방법 1. 브이월드(V-World) 무료 오픈API 키 연결 (전국 실시간 · 권장)</div>
+        <div style="font-size:0.76rem;color:#cbd5e1;line-height:1.5;margin-bottom:9px;">
+          • <a href="https://www.vworld.kr/dev/v4api.do" target="_blank" rel="noopener" style="color:#38bdf8;font-weight:700;">vworld.kr 오픈API ↗</a>에서 무료 키 1개만 발급하면 <strong>전국 실제 연속지적도(`LP_PA_CBND_BUBUN`) · 용도지역(`LT_C_UQ111`) · 토지소유 공유인수(지분쪼개기) · 건축물연한 · 한국 정밀 배경지도</strong>가 즉시 연동됩니다.
+        </div>
+        <label style="font-size:0.76rem;color:#e2e8f0;font-weight:700;display:block;">V-World API 키 (필수)</label>
+        <input id="inputVworldKey" class="ds-input" type="text" placeholder="예: A1B2C3D4-E5F6-7890-ABCD-EF1234567890" />
+
+        <label style="font-size:0.76rem;color:#e2e8f0;font-weight:700;display:block;margin-top:9px;">브이월드 등록 도메인 (키 발급 시 입력한 주소, 기본: http://localhost)</label>
+        <input id="inputVworldDomain" class="ds-input" type="text" value="http://localhost" />
+
+        <label style="font-size:0.76rem;color:#e2e8f0;font-weight:700;display:block;margin-top:9px;">공공데이터포털 건축HUB API 키 (선택 · 용적률산정연면적 정밀 조회용)</label>
+        <input id="inputPublicDataKey" class="ds-input" type="text" placeholder="(선택) data.go.kr 건축물대장정보 서비스 인증키" />
+
+        <div style="display:flex;gap:8px;margin-top:11px;flex-wrap:wrap;">
+          <button onclick="testVworldKey()" style="background:#334155;color:#f8fafc;border:1px solid #475569;padding:7px 12px;border-radius:8px;font-weight:700;font-size:0.78rem;cursor:pointer;">🧪 연결 테스트 (서초구 삼성빌라)</button>
+          <button onclick="saveDataSourceConfig()" style="background:#2563eb;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:800;font-size:0.78rem;cursor:pointer;">✅ 저장 및 실필지 즉시 불러오기</button>
+        </div>
+        <div id="dsTestResultBox" style="display:none;margin-top:8px;font-size:0.77rem;line-height:1.45;padding:7px 9px;background:#020617;border-radius:7px;"></div>
+      </div>
+
+      <div class="ds-editable-section" style="background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.35);border-radius:10px;padding:13px 14px;">
+        <div style="font-weight:800;font-size:0.88rem;color:#34d399;margin-bottom:6px;">방법 2. 공식 연속지적도 SHP(.zip) 또는 GeoJSON 직접 업로드 (API 키 불필요)</div>
+        <div style="font-size:0.76rem;color:#cbd5e1;line-height:1.5;margin-bottom:9px;">
+          • 브이월드/공공데이터포털에서 내려받은 <code>LSMD_CONT_LDREG_*.zip</code> (SHP+DBF+PRJ 포함, EPSG:5186/5179/5174 자동 변환) 또는 <code>.geojson</code>을 업로드하거나 <code>data/raw/</code> 폴더에 넣으면 즉시 실제 필지 모양이 표시됩니다.
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          <input id="inputCadastralFile" type="file" accept=".zip,.geojson,.json" style="font-size:0.78rem;color:#e2e8f0;flex:1;" />
+          <button onclick="uploadRealCadastralFile()" style="background:#059669;color:#fff;border:none;padding:7px 14px;border-radius:8px;font-weight:800;font-size:0.78rem;cursor:pointer;">📂 업로드 및 즉시 반영</button>
+        </div>
+        <div id="dsUploadResultBox" style="display:none;margin-top:8px;font-size:0.77rem;padding:7px 9px;background:#020617;border-radius:7px;"></div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
