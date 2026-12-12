@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>kr-far-analyzer | 정밀 필지 탐색 · 다중 합필 · 구역 사업성 분석 시스템</title>
+  <title>사용자 지정 구역 기반 정비사업 사업성 분석 도구 | 정밀 필지 탐색 · 다중 합필 · 구역 사업성 분석</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
@@ -51,7 +51,8 @@
       align-items: center;
       gap: 8px;
       font-weight: 800;
-      font-size: 1rem;
+      font-size: 0.92rem;
+      letter-spacing: -0.02em;
       white-space: nowrap;
     }
     header .badge {
@@ -795,7 +796,7 @@
 <body>
   <header>
     <div class="brand">
-      <span>🏙️ kr-far-analyzer</span>
+      <span>🏙️ 사용자 지정 구역 기반 정비사업 사업성 분석 도구</span>
       <span class="badge">실제 연속지적도 · EPSG:5179 · ≥50% 선별</span>
       <span class="ds-pill" id="headerDataSourcePill" onclick="openDataSourceModal()">🔑 실데이터 연결 필요</span>
       <span class="sync-pill" id="headerSyncPill" onclick="switchTab('sync')">🟢 3계층 자동갱신 ON</span>
