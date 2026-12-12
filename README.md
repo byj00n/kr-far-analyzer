@@ -1,5 +1,3 @@
-# kr-far-analyzer
-Korea Real-Cadastral GIS &amp; FAR Feasibility Analyzer
 # 사용자 지정 구역 기반 정비사업 사업성 분석 도구
 
 > 전국 실제 연속지적도(국토교통부 V-World)와 건축물대장(국토부 건축HUB) 공공데이터를 연동해, 사용자가 지도 위에서 직접 지정한 임의 구역의 **용적률 가중평균 · 개발 가용 연면적(Capacity Gap) · 노후도 · 도로 지분쪼개기 위험**을 자동 산출하는 웹 기반 초기 사업성 분석 시제품입니다.
